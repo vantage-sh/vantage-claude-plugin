@@ -51,6 +51,54 @@ def git(cwd, *arguments):
         return ""
 
 
+def github_pull_request(repository, branch, head):
+    """Find an unambiguous GitHub PR for a branch in its origin repository."""
+    match = re.fullmatch(r"github\.com/([a-zA-Z0-9-]+)/([a-zA-Z0-9_.-]+)", repository or "")
+    if not match or not branch:
+        return {}
+    owner, repo = (part.lower() for part in match.groups())
+    if repo in {".", ".."}:
+        return {}
+    try:
+        result = subprocess.run(
+            [
+                "gh", "api", "--hostname", "github.com", "--method", "GET",
+                f"repos/{owner}/{repo}/pulls", "-f", f"head={owner}:{branch}",
+                "-f", "state=all", "-F", "per_page=2",
+                "--jq", "[.[] | {number, created_at, state, head_sha: .head.sha}]",
+            ],
+            env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        matches = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    if not isinstance(matches, list) or len(matches) != 1 or not isinstance(matches[0], dict):
+        return {}
+
+    pull = matches[0]
+    number = pull.get("number")
+    opened_at = pull.get("created_at")
+    if type(number) is not int or number < 1 or not isinstance(opened_at, str):
+        return {}
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", opened_at, re.ASCII):
+        return {}
+    # A closed PR can belong to an earlier use of this branch name.
+    exact_closed_match = pull.get("state") == "closed" and head and pull.get("head_sha") == head
+    if pull.get("state") != "open" and not exact_closed_match:
+        return {}
+    return {
+        "pull_request_id": f"{owner}/{repo}#{number}",
+        "pull_request_provider": "github",
+        "pull_request_opened_at": opened_at,
+    }
+
+
 def git_observation(cwd):
     layout = git(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel",
                  "--git-dir", "--git-common-dir").splitlines()
@@ -79,6 +127,25 @@ def git_observation(cwd):
         "default_ref": default_ref or None,
         "ticket": tickets.pop() if len(tickets) == 1 else None,
     }
+
+
+def stop_pull_request(cwd, expected_branch):
+    if not expected_branch or not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        return {}
+    branch = git(cwd, "symbolic-ref", "--quiet", "HEAD").removeprefix("refs/heads/")
+    if branch != expected_branch:
+        return {}
+    remote = git(cwd, "remote", "get-url", "origin")
+    match = re.fullmatch(
+        r"(?:https://(?:[^/@\s]+@)?|ssh://(?:[^/@\s]+@)?|git@)(github\.com)[/:]([^\s/?#]+/[^\s/?#]+)",
+        remote,
+        re.IGNORECASE,
+    )
+    if not match:
+        return {}
+    repository = f"{match[1].lower()}/{match[2].removesuffix('.git')}"
+    head = git(cwd, "rev-parse", "--quiet", "--verify", "HEAD^{commit}")
+    return github_pull_request(repository, branch, head)
 
 
 @contextmanager
@@ -181,7 +248,7 @@ def set_turn_attribution(home, session_id, prompt_id, tags):
         raise SetupError("This reference is no longer current or has no classifier. Use the latest Vantage hook context.")
 
 
-def enqueue_completed_turn(home, session_id, prompt_id):
+def enqueue_completed_turn(home, session_id, prompt_id, cwd):
     token = ingest_token()
     if not token or not (home / "vantage" / "turns.sqlite3").is_file():
         return
@@ -196,8 +263,10 @@ def enqueue_completed_turn(home, session_id, prompt_id):
             (session_id, prompt_id, session_id, prompt_id),
         ).fetchone()
         if turn:
-            observation, tags = turn
-            queue_turn(home, token, session_id, prompt_id, json.loads(observation), json.loads(tags or "{}"))
+            observation = json.loads(turn[0])
+            tags = json.loads(turn[1] or "{}")
+            tags.update(stop_pull_request(cwd, observation.get("branch")))
+            queue_turn(home, token, session_id, prompt_id, observation, tags)
             connection.execute(
                 "DELETE FROM previous_turns WHERE session_id = ? AND turn_id = ?", (session_id, prompt_id)
             )
@@ -220,7 +289,7 @@ def hook(home, payload):
     if not isinstance(prompt_id, str) or not REFERENCE.fullmatch(prompt_id):
         return None
     if event == "Stop":
-        enqueue_completed_turn(home, session_id, prompt_id)
+        enqueue_completed_turn(home, session_id, prompt_id, payload.get("cwd"))
         return None
     if event != "UserPromptSubmit":
         return None

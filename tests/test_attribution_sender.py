@@ -113,6 +113,37 @@ class SenderTest(unittest.TestCase):
         self.assertEqual(state["tags"], {})
         self.assertEqual(state["git"], [{"facts": {"branch": "main", "head": "a" * 40}}])
 
+    @patch("attribution.start_sender")
+    @patch("attribution.git_observation", return_value=("repo", {"branch": "feature"}))
+    @patch("attribution_sender.export")
+    def test_stop_exports_github_pr_without_a_classifier(self, export, _observation, _wake):
+        reference = {"session_id": "session", "prompt_id": "prompt", "cwd": str(self.home)}
+        pull = {"number": 42, "state": "open", "created_at": "2026-12-01T12:00:00Z"}
+        with self.managed(), patch(
+            "attribution.git", side_effect=["refs/heads/feature", "git@github.com:Example/Core.git", "a" * 40],
+        ), patch(
+            "attribution.subprocess.run", return_value=subprocess.CompletedProcess([], 0, json.dumps([pull])),
+        ) as gh:
+            hook(self.home, {**reference, "hook_event_name": "UserPromptSubmit"})
+            gh.assert_not_called()
+            hook(self.home, {**reference, "hook_event_name": "Stop"})
+            self.assertEqual(sender.flush(self.home), 1)
+        gh.assert_called_once()
+        self.assertIn("head=example:feature", gh.call_args.args[0])
+        rows, _ = export.call_args.args
+        state = json.loads(json.loads(rows[0][2])["state"])
+        self.assertEqual(state["tags"], {
+            "pull_request_id": "example/core#42", "pull_request_provider": "github",
+            "pull_request_opened_at": "2026-12-01T12:00:00Z",
+        })
+
+        with self.managed(), patch("attribution.git", return_value="refs/heads/other") as git, patch(
+            "attribution.github_pull_request",
+        ) as lookup:
+            hook(self.home, {**reference, "hook_event_name": "Stop"})
+            git.assert_called_once()
+            lookup.assert_not_called()
+
     @patch("attribution_sender.export")
     def test_retries_same_events_after_backoff_and_keeps_other_credentials_separate(self, export):
         sender.queue_turn(self.home, TOKEN, "session", "turn", {}, {})

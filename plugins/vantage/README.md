@@ -44,6 +44,8 @@ Python 3.9 or newer with SQLite is required. Hooks can use common macOS Python i
 - `UserPromptSubmit` captures Git context and injects the attribution instruction. Each turn gets a fixed classifier document. A refresh applies to later turns, and Claude can reuse tags while the task, Git scope, and classifier stay the same.
 - `Stop` commits completed attribution to the outbox and launches the detached sender before Claude Code can finish the turn or exit print mode. Uploads run in the background. A later session can retry a queued record using the same event ID.
 
+At `Stop`, the hook uses the local GitHub CLI (`gh`), when available, to look up a pull request for the branch on its GitHub origin. A clear match adds the PR ID, provider, and opening time to the turn snapshot. The snapshot still exports when the lookup fails or returns multiple matches.
+
 Claude Code already emits tokens and cost on native API-request events and correlates them with `prompt.id`. Those request records supply the usage data for turn attribution.
 
 The Claude Code and Codex implementations use their own events and payloads. Both use a durable outbox, a detached sender, stable event IDs for deduplication, interpreter fallback, injected instructions, matching tag validation, and privacy instructions.
