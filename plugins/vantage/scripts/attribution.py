@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from attribution_sender import RECEIPT_LIFETIME, ingest_token, queue_turn, start_sender
+from billing import billing_observation
 from configuration import (
     SetupError,
     classifier_state,
@@ -197,7 +198,10 @@ def enqueue_completed_turn(home, session_id, prompt_id):
         ).fetchone()
         if turn:
             observation, tags = turn
-            queue_turn(home, token, session_id, prompt_id, json.loads(observation), json.loads(tags or "{}"))
+            queue_turn(
+                home, token, session_id, prompt_id, json.loads(observation), json.loads(tags or "{}"),
+                billing_observation(home),
+            )
             connection.execute(
                 "DELETE FROM previous_turns WHERE session_id = ? AND turn_id = ?", (session_id, prompt_id)
             )
