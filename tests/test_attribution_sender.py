@@ -33,6 +33,9 @@ class SenderTest(unittest.TestCase):
         os.environ.pop(sender.INGEST_TOKEN_ENV, None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
         os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
+        billing = patch("attribution.billing_observation", return_value={})
+        self.billing = billing.start()
+        self.addCleanup(billing.stop)
 
     def managed(self, token=TOKEN):
         return patch.dict(os.environ, {sender.INGEST_TOKEN_ENV: token})
@@ -112,6 +115,22 @@ class SenderTest(unittest.TestCase):
         state = json.loads(json.loads(rows[0][2])["state"])
         self.assertEqual(state["tags"], {})
         self.assertEqual(state["git"], [{"facts": {"branch": "main", "head": "a" * 40}}])
+        self.assertNotIn("billing", state)
+
+    @patch("attribution.start_sender")
+    @patch("attribution.git_observation", return_value=("repo", {}))
+    @patch("attribution_sender.export")
+    def test_stop_exports_the_billing_basis(self, export, _git, _wake):
+        self.billing.return_value = {"auth_method": "claude.ai", "subscription_type": "max", "basis": "plan"}
+        reference = {"session_id": "session", "prompt_id": "prompt"}
+        with self.managed():
+            hook(self.home, {**reference, "hook_event_name": "UserPromptSubmit", "cwd": str(self.home)})
+            hook(self.home, {**reference, "hook_event_name": "Stop"})
+            self.assertEqual(sender.flush(self.home), 1)
+        self.billing.assert_called_once_with(self.home)
+        rows, _ = export.call_args.args
+        state = json.loads(json.loads(rows[0][2])["state"])
+        self.assertEqual(state["billing"], self.billing.return_value)
 
     @patch("attribution_sender.export")
     def test_retries_same_events_after_backoff_and_keeps_other_credentials_separate(self, export):

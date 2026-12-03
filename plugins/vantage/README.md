@@ -46,4 +46,13 @@ Python 3.9 or newer with SQLite is required. Hooks can use common macOS Python i
 
 Claude Code already emits tokens and cost on native API-request events and correlates them with `prompt.id`. Those request records supply the usage data for turn attribution.
 
+## Billing basis
+
+Native `cost_usd` is a list-price estimate, even when a subscription plan covers the turn. At `Stop` the plugin runs `claude auth status` and adds a `billing` object to the turn state. The object keeps only `auth_method`, `api_provider`, `api_key_source`, and `subscription_type`, and never the account email or organization:
+
+- `basis: pay_as_you_go`: API key, `apiKeyHelper`, Bedrock, Vertex, or Foundry. Every token is billed.
+- `basis: plan`: a Claude subscription login. Usage is included unless extra usage is on and the plan limits are used up. Claude Code does not expose either signal to hooks, so a `plan` turn can still be billed as overage.
+
+`claude auth status` reports `api_key` whenever `ANTHROPIC_API_KEY` is set, even if the user rejected the key and Claude Code signed in with the subscription. The plugin checks `customApiKeyResponses` in `.claude.json`. For a rejected key it reports the subscription login, with `api_key_response: rejected`. Print mode is not distinguished from interactive sessions.
+
 The Claude Code and Codex implementations use their own events and payloads. Both use a durable outbox, a detached sender, stable event IDs for deduplication, interpreter fallback, injected instructions, matching tag validation, and privacy instructions.

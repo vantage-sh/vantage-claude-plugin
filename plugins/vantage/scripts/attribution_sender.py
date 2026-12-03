@@ -102,7 +102,7 @@ def sender_lock(home):
         connection.close()
 
 
-def queue_turn(home, token, session_id, prompt_id, observation, tags):
+def queue_turn(home, token, session_id, prompt_id, observation, tags, billing=None):
     ended_ns = time.time_ns()
     event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"vantage/claude_code/turn/{session_id}/{prompt_id}"))
     facts = {
@@ -118,6 +118,8 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags):
         "git": [{"facts": facts}] if facts else [],
         "tags": tags,
     }
+    if billing:
+        state["billing"] = billing
     payload = {
         "agent": "claude_code",
         "event.name": EVENT_NAME,
