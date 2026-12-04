@@ -30,7 +30,16 @@ Install with `/plugin install vantage --marketplace vantage-sh/vantage-claude-pl
 
 `VANTAGE_CLASSIFIER_TOKEN` is optional. The plugin adds classifier tags when the organization's rules are available. Git context still gets recorded when the classifier is unavailable. Claude Code removes `OTEL_*` exporter variables from hook subprocesses, so the sender gets its credentials from `VANTAGE_CLAUDE_INGEST_TOKEN`. Managed settings supply both tokens and the native exporter configuration.
 
-For staging, set both `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `VANTAGE_CLAUDE_INGEST_ENDPOINT` to `https://ingest-staging.vantage.sh/v1/logs`, and set `VANTAGE_CLASSIFIER_ENDPOINT` to `https://api.staging.vantage.sh/plugins/classifier`. Use staging credentials. To move to production, restore the native logs endpoint and production credentials and remove the two Vantage endpoint overrides. The sender keeps pending records scoped to the credential and destination that queued them.
+### Move an existing staging install to production
+
+1. Set `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` to `https://ingest.vantage.sh/v1/logs`.
+2. Set `OTEL_EXPORTER_OTLP_LOGS_HEADERS` and `VANTAGE_CLAUDE_INGEST_TOKEN` to use the same production Claude Code ingest token, as shown above.
+3. Remove `VANTAGE_CLAUDE_INGEST_ENDPOINT` and `VANTAGE_CLASSIFIER_ENDPOINT` from the effective settings. If you use classification, replace `VANTAGE_CLASSIFIER_TOKEN` with the production classifier read token.
+4. Start a fresh Claude Code session and send a test turn. In production, verify that the turn's native usage and attribution match on its session and prompt ID.
+
+The sender keeps pending records scoped to the credential and destination that queued them.
+
+For a staging test, set both `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `VANTAGE_CLAUDE_INGEST_ENDPOINT` to `https://ingest-staging.vantage.sh/v1/logs`, and set `VANTAGE_CLASSIFIER_ENDPOINT` to `https://api.staging.vantage.sh/plugins/classifier`. Use staging credentials for all three settings.
 
 The shared token identifies the feed. When joining attribution to native usage on `session.id` and `prompt.id`, use Claude Code's native `user.account_uuid` for per-developer reporting. API key and Bedrock sessions do not supply a Claude account UUID. [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage#attribute-actions-to-users)
 
