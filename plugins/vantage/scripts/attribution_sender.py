@@ -146,14 +146,18 @@ def attribute(key, value):
 
 
 def encode_logs(rows):
-    records = [
-        {
+    records = []
+    for _, timestamp, payload in rows:
+        fields = json.loads(payload)
+        # Native Claude usage calls this prompt.id; the snapshot mapper reads turn.id.
+        # Add it on export so pending records from older installs also join.
+        if "prompt.id" in fields:
+            fields.setdefault("turn.id", fields["prompt.id"])
+        records.append({
             "timeUnixNano": str(timestamp),
             "body": {"stringValue": EVENT_NAME},
-            "attributes": [attribute(key, value) for key, value in json.loads(payload).items()],
-        }
-        for _, timestamp, payload in rows
-    ]
+            "attributes": [attribute(key, value) for key, value in fields.items()],
+        })
     return json.dumps({
         "resourceLogs": [{
             "resource": {

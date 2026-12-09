@@ -30,9 +30,9 @@ Install with `/plugin install vantage --marketplace vantage-sh/vantage-claude-pl
 
 `VANTAGE_CLASSIFIER_TOKEN` is optional. The plugin adds classifier tags when the organization's rules are available. Git context still gets recorded when the classifier is unavailable. Claude Code removes `OTEL_*` exporter variables from hook subprocesses, so the sender gets its credentials from `VANTAGE_CLAUDE_INGEST_TOKEN`. Managed settings supply both tokens and the native exporter configuration.
 
-For staging, set both `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `VANTAGE_CLAUDE_INGEST_ENDPOINT` to `https://ingest-staging.vantage.sh/v1/logs`, and set `VANTAGE_CLASSIFIER_ENDPOINT` to `https://api.staging.vantage.sh/plugins/classifier`. Use staging credentials. To move to production, restore the native logs endpoint and production credentials and remove the two Vantage endpoint overrides. The sender keeps pending records scoped to the credential and destination that queued them.
+For staging, set both `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `VANTAGE_CLAUDE_INGEST_ENDPOINT` to `https://ingest-staging.vantage.sh/v1/logs`, and set `VANTAGE_CLASSIFIER_ENDPOINT` to `https://api.staging.vantage.sh/plugins/realtime_ai_classifier`. Use staging credentials. To move to production, restore the native logs endpoint and production credentials and remove the two Vantage endpoint overrides. The sender keeps pending records scoped to the credential and destination that queued them.
 
-The shared token identifies the feed. When joining attribution to native usage on `session.id` and `prompt.id`, use Claude Code's native `user.account_uuid` for per-developer reporting. API key and Bedrock sessions do not supply a Claude account UUID. [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage#attribute-actions-to-users)
+The shared token identifies the feed. Attribution sends Claude's prompt ID as both `prompt.id` and `turn.id`. Join the snapshot’s turn ID to the native usage prompt ID within the same session. Use Claude Code's native `user.account_uuid` for per-developer reporting. API key and Bedrock sessions do not supply a Claude account UUID. [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage#attribute-actions-to-users)
 
 ## Runtime requirements
 

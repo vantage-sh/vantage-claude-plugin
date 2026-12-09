@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 DEFAULT_INGEST_ENDPOINT = "https://ingest.vantage.sh/v1/logs"
-DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/classifier"
+DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/realtime_ai_classifier"
 INGEST_ENDPOINT_ENV = "VANTAGE_CLAUDE_INGEST_ENDPOINT"
 CLASSIFIER_ENDPOINT_ENV = "VANTAGE_CLASSIFIER_ENDPOINT"
 CLASSIFIER_TOKEN_ENV = "VANTAGE_CLASSIFIER_TOKEN"
