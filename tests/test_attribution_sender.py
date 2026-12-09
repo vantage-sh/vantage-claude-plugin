@@ -1,4 +1,5 @@
 from email.message import Message
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -92,7 +93,6 @@ class SenderTest(unittest.TestCase):
         self.assertNotIn(payload["transcript_path"], serialized)
         event = json.loads(rows[0][2])
         self.assertEqual(event["prompt.id"], prompt_id)
-        self.assertNotIn("turn.id", event)
         self.assertEqual(event["agent"], "claude_code")
         state = json.loads(event["state"])
         self.assertEqual(state["tags"], {"ticket": "EXAMPLE-123"})
@@ -262,13 +262,14 @@ class SenderTest(unittest.TestCase):
         event = resource["scopeLogs"][0]["logRecords"][0]
         self.assertEqual(event["body"]["stringValue"], "vantage.turn_attribution")
         self.assertIn(sender.attribute("prompt.id", "tu-1"), event["attributes"])
+        self.assertIn(sender.attribute("turn.id", "tu-1"), event["attributes"])
 
         response.read.return_value = b'{"partialSuccess":{"rejectedLogRecords":"1"}}'
         with self.assertRaises(sender.ExportRejected):
             sender.export(rows, TOKEN)
         headers = Message()
         headers["Retry-After"] = "22"
-        transport.open.side_effect = HTTPError(DEFAULT_INGEST_ENDPOINT, 503, "retry", headers, None)
+        transport.open.side_effect = HTTPError(DEFAULT_INGEST_ENDPOINT, 503, "retry", headers, BytesIO())
         with self.assertRaises(sender.ExportUnavailable) as error:
             sender.export(rows, TOKEN)
         self.assertEqual(error.exception.retry_after, 22)

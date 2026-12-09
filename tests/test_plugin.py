@@ -41,6 +41,9 @@ class PluginTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name)
 
+    def test_classifier_uses_core_route_by_default(self):
+        self.assertEqual(DEFAULT_CLASSIFIER_ENDPOINT, "https://api.vantage.sh/plugins/realtime_ai_classifier")
+
     def enable_classifier(self):
         os.environ[CLASSIFIER_TOKEN_ENV] = CLASSIFIER_TOKEN
         with patch("configuration.get_json", return_value={"classifier_markdown": "# Managed classifier"}):
@@ -62,7 +65,7 @@ class PluginTest(unittest.TestCase):
             refresh_classifier(self.home)
             fetch.assert_not_called()
             self.assertIsNone(classifier_state(self.home))
-        staging = "https://api.staging.vantage.sh/plugins/classifier"
+        staging = "https://api.staging.vantage.sh/plugins/realtime_ai_classifier"
         with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN, CLASSIFIER_ENDPOINT_ENV: staging}):
             refresh_classifier(self.home)
             fetch.assert_called_once_with(staging, CLASSIFIER_TOKEN)
