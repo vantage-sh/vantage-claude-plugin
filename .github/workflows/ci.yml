@@ -18,8 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
-      - name: Run unit tests (Python ${{ matrix.python-version }}, stdlib only)
-        run: uv run --no-project --python "${{ matrix.python-version }}" python -B -m unittest discover -s tests
+      - name: Run unit and integration tests (Python ${{ matrix.python-version }})
+        run: uv run --locked --python "${{ matrix.python-version }}" pytest
 
   ruff:
     runs-on: ubuntu-latest
@@ -34,4 +34,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shell scripts with ShellCheck
-        run: shellcheck bin/test plugins/vantage/scripts/run_vantage_hook.sh
+        run: shellcheck cli
+
+  repository-install:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Run unit and integration tests
+        run: uv run --locked --python 3.12.13 pytest
+      - name: Install Claude Code
+        shell: bash
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.322
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Validate repository marketplace and plugin manifests
+        run: claude plugin validate .
+      - name: Run repository install smoke test
+        run: uv run --locked --python 3.12.13 python tests/repository_turn.py

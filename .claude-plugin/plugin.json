@@ -1,6 +1,6 @@
 {
   "name": "vantage",
-  "version": "0.1.10",
+  "version": "0.2.0",
   "description": "Connect Claude Code usage telemetry and a Vantage classifier.",
   "author": {
     "name": "Vantage"
@@ -16,5 +16,6 @@
       "ingest-staging.vantage.sh"
     ]
   },
-  "icon": "./.claude-plugin/icon.png"
+  "icon": "./.claude-plugin/icon.png",
+  "hooks": "./hooks.json"
 }

@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "vantage",
-      "source": "./plugins/vantage",
+      "source": ".",
       "description": "Connect Claude Code usage telemetry and a Vantage classifier.",
       "category": "developer-tools"
     }

@@ -1,6 +1,6 @@
 [project]
 name = "vantage-claude-plugin"
-version = "0.0.0"
+version = "0.2.0"
 description = "Claude Code usage attribution for Vantage"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -9,11 +9,17 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+  "pytest>=8,<9",
   "ruff>=0.11,<1",
 ]
 
 [tool.uv]
 package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["src", "tests"]
+addopts = "--import-mode=importlib"
 
 [tool.ruff]
 target-version = "py38"

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PLUGIN_ROOT/scripts/run_vantage_hook.sh\"",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/cli\" SessionStart",
             "timeout": 8,
             "shell": "bash"
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PLUGIN_ROOT/scripts/run_vantage_hook.sh\"",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/cli\" UserPromptSubmit",
             "timeout": 8,
             "shell": "bash"
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PLUGIN_ROOT/scripts/run_vantage_hook.sh\"",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/cli\" Stop",
             "timeout": 8,
             "shell": "bash"
           }

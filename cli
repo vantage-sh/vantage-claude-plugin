@@ -10,9 +10,15 @@ usable_python() {
 
 # MCP uses python3 directly. A hook running through a fallback can still save
 # Git context and flush the outbox, but should not ask Claude to call the tool.
+case "$0" in
+    */*) launcher_path=$0 ;;
+    *) launcher_path=$(command -v "$0") || exit 1 ;;
+esac
+repo_root="${launcher_path%/*}"
+run_module='import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("src", run_name="__main__", alter_sys=True)'
 python3_path=$(command -v python3 2>/dev/null)
 if usable_python "$python3_path"; then
-    exec "$python3_path" -E -s -B "${CLAUDE_PLUGIN_ROOT}/scripts/vantage.py" hook
+    exec "$python3_path" -E -s -B -c "$run_module" "$repo_root" "$@"
 fi
 
 export VANTAGE_MCP_UNAVAILABLE=1
@@ -20,11 +26,15 @@ for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3 \
     /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
     "$(command -v python 2>/dev/null)"; do
     if usable_python "$candidate"; then
-        exec "$candidate" -E -s -B "${CLAUDE_PLUGIN_ROOT}/scripts/vantage.py" hook
+        exec "$candidate" -E -s -B -c "$run_module" "$repo_root" "$@"
     fi
 done
 launcher=$(command -v py 2>/dev/null)
 if usable_python "$launcher" -3; then
-    exec "$launcher" -3 -E -s -B "${CLAUDE_PLUGIN_ROOT}/scripts/vantage.py" hook
+    exec "$launcher" -3 -E -s -B -c "$run_module" "$repo_root" "$@"
 fi
-exit 0
+case "$1" in
+    hook|SessionStart|UserPromptSubmit|Stop) exit 0 ;;
+esac
+echo "The source CLI requires Python 3.8 or newer with SQLite." >&2
+exit 1
