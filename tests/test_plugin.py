@@ -65,7 +65,7 @@ class PluginTest(unittest.TestCase):
 
     @patch("configuration.get_json", return_value={"classifier_markdown": "# Ingest classifier"})
     def test_classifier_uses_ingest_token_and_prefers_it_over_classifier_token(self, fetch):
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: INGEST_TOKEN, CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: f" {INGEST_TOKEN} ", CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
             refresh_classifier(self.home)
             fetch.assert_called_once_with(DEFAULT_CLASSIFIER_ENDPOINT, INGEST_TOKEN)
             self.assertEqual(classifier_state(self.home)["markdown"], "# Ingest classifier")

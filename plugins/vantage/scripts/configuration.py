@@ -96,10 +96,6 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def token_ok(token, prefix):
-    return isinstance(token, str) and token.startswith(prefix) and SAFE_TOKEN.fullmatch(token)
-
-
 def endpoint(variable, default):
     value = os.environ.get(variable, default)
     try:
@@ -156,15 +152,17 @@ def get_json(url, token):
     return result
 
 
-def classifier_token_ok(token):
-    return token_ok(token, "vntg_ti_") or token_ok(token, "vntg_cr_")
+def configured_token(variable, prefix):
+    token = os.environ.get(variable, "").strip()
+    return token if token.startswith(prefix) and SAFE_TOKEN.fullmatch(token) else None
+
+
+def ingest_token():
+    return configured_token(INGEST_TOKEN_ENV, "vntg_ti_")
 
 
 def classifier_token():
-    ingest = os.environ.get(INGEST_TOKEN_ENV, "").strip()
-    if token_ok(ingest, "vntg_ti_"):
-        return ingest
-    return os.environ.get(CLASSIFIER_TOKEN_ENV, "").strip()
+    return ingest_token() or configured_token(CLASSIFIER_TOKEN_ENV, "vntg_cr_")
 
 
 def classifier_identity(token, destination):
@@ -173,7 +171,7 @@ def classifier_identity(token, destination):
 
 def classifier_state(home):
     token = classifier_token()
-    if classifier_token_ok(token):
+    if token:
         try:
             cache = read_json(home / "vantage" / "classifier.json")
             markdown = cache.get("markdown")
@@ -189,7 +187,7 @@ def classifier_state(home):
 
 def refresh_classifier(home):
     token = classifier_token()
-    if not classifier_token_ok(token):
+    if not token:
         return
     cache = private_dir(home) / "classifier.json"
     try:

@@ -12,14 +12,13 @@ import uuid
 from background import start_background
 from configuration import (
     DEFAULT_INGEST_ENDPOINT,
-    INGEST_TOKEN_ENV,
     NoRedirect,
     SetupError,
     digest,
     ingest_endpoint,
+    ingest_token,
     private_dir,
     read_json,
-    token_ok,
 )
 from diagnostics import report_error
 from github import github_pr_tags
@@ -44,11 +43,6 @@ class ExportUnavailable(Exception):
     def __init__(self, retry_after=0, http_status=None):
         self.retry_after = retry_after
         self.http_status = http_status
-
-
-def ingest_token():
-    token = os.environ.get(INGEST_TOKEN_ENV)
-    return token if token_ok(token, "vntg_ti_") else None
 
 
 def queue_credential(token, destination):

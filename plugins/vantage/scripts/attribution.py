@@ -8,11 +8,12 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 
-from attribution_sender import RECEIPT_LIFETIME, ingest_token, queue_turn, start_sender
+from attribution_sender import RECEIPT_LIFETIME, queue_turn, start_sender
 from configuration import (
     SetupError,
     classifier_state,
     digest,
+    ingest_token,
     private_dir,
     refresh_classifier,
     settings_lock,

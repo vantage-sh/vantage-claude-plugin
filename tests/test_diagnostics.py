@@ -18,6 +18,7 @@ from attribution import hook
 from configuration import (
     CLASSIFIER_TOKEN_ENV,
     INGEST_ENDPOINT_ENV,
+    INGEST_TOKEN_ENV,
     VantageHTTPError,
     refresh_classifier,
 )
@@ -51,7 +52,7 @@ class DiagnosticsTest(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(diagnostics.INGEST_TOKEN_ENV, None)
+        os.environ.pop(INGEST_TOKEN_ENV, None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
         os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
         os.environ.pop("VANTAGE_MCP_UNAVAILABLE", None)
@@ -72,7 +73,7 @@ class DiagnosticsTest(unittest.TestCase):
     def test_report_error_sends_otlp_json_and_throttles_repeats(self):
         opener = MagicMock()
         opener.open.return_value = FakeResponse()
-        with patch.dict(os.environ, {diagnostics.INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
             "diagnostics.urllib.request.build_opener", return_value=opener
         ), patch("diagnostics.start_background") as start:
             for expected in (True, False):
@@ -117,7 +118,7 @@ class DiagnosticsTest(unittest.TestCase):
         opener.open.side_effect = HTTPError(
             "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, None
         )
-        with patch.dict(os.environ, {diagnostics.INGEST_TOKEN_ENV: TOKEN}):
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
             with patch("diagnostics.urllib.request.build_opener", return_value=opener):
                 self.assertFalse(diagnostics.send_diagnostic(b"{}"))
 
@@ -136,14 +137,14 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_unavailable_throttle_skips_delivery(self):
         (self.home / "vantage").touch()
-        with patch.dict(os.environ, {diagnostics.INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
             "diagnostics.start_background"
         ) as start:
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
             start.assert_not_called()
 
     def test_worker_launch_failure_is_best_effort(self):
-        with patch.dict(os.environ, {diagnostics.INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
             "diagnostics.start_background", side_effect=OSError()
         ):
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
@@ -190,7 +191,7 @@ class DiagnosticsTest(unittest.TestCase):
         )
         for error, code, counts in failures:
             home = self.home / code
-            with self.subTest(code=code), patch.dict(os.environ, {sender.INGEST_TOKEN_ENV: TOKEN}):
+            with self.subTest(code=code), patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
                 sender.queue_turn(home, TOKEN, "session", "first-turn", {}, {})
                 with patch("attribution_sender.export", side_effect=error), patch(
                     "attribution_sender.report_error",

@@ -1,7 +1,6 @@
 from contextlib import contextmanager
 import http.client
 import json
-import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -12,13 +11,12 @@ from urllib.parse import urlsplit, urlunsplit
 
 from background import start_background
 from configuration import (
-    INGEST_TOKEN_ENV,
     NoRedirect,
     SetupError,
     ingest_endpoint,
+    ingest_token,
     private_dir,
     read_json,
-    token_ok,
 )
 
 
@@ -134,8 +132,7 @@ def should_send(home, key, now):
 
 
 def report_error(home, error_code, component, hook=None, http_status=None, severity="error"):
-    token = os.environ.get(INGEST_TOKEN_ENV)
-    if not token_ok(token, "vntg_ti_"):
+    if not ingest_token():
         return False
     if hook not in ("SessionStart", "UserPromptSubmit", "Stop"):
         hook = None
@@ -151,8 +148,8 @@ def report_error(home, error_code, component, hook=None, http_status=None, sever
 
 
 def send_diagnostic(payload):
-    token = os.environ.get(INGEST_TOKEN_ENV)
-    if not token_ok(token, "vntg_ti_"):
+    token = ingest_token()
+    if not token:
         return False
     try:
         endpoint = diagnostics_endpoint()

@@ -17,7 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import attribution_sender as sender
 from attribution import connect, hook, set_turn_attribution
-from configuration import CLASSIFIER_TOKEN_ENV, DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, write_json
+from configuration import CLASSIFIER_TOKEN_ENV, DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV, write_json
 
 
 TOKEN = "vntg_ti_test.attribution.signature"
@@ -32,7 +32,7 @@ class SenderTest(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(sender.INGEST_TOKEN_ENV, None)
+        os.environ.pop(INGEST_TOKEN_ENV, None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
         os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
         report = patch("attribution_sender.report_error")
@@ -40,7 +40,7 @@ class SenderTest(unittest.TestCase):
         self.addCleanup(report.stop)
 
     def managed(self, token=TOKEN):
-        return patch.dict(os.environ, {sender.INGEST_TOKEN_ENV: token})
+        return patch.dict(os.environ, {INGEST_TOKEN_ENV: token})
 
     def test_only_uses_managed_ingest_token(self):
         write_json(self.home / "settings.json", {"env": {
@@ -48,7 +48,7 @@ class SenderTest(unittest.TestCase):
             "OTEL_EXPORTER_OTLP_LOGS_HEADERS": f"Authorization=Bearer {TOKEN}",
         }})
         self.assertIsNone(sender.ingest_token())
-        with self.managed(OTHER_TOKEN):
+        with self.managed(f" {OTHER_TOKEN} "):
             self.assertEqual(sender.ingest_token(), OTHER_TOKEN)
 
     @patch("attribution.start_sender")

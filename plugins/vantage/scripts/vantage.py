@@ -4,8 +4,8 @@ import sqlite3
 import sys
 
 from attribution import hook, set_turn_attribution
-from attribution_sender import flush, ingest_token, queue_status
-from configuration import SetupError, claude_home, classifier_state, ingest_endpoint
+from attribution_sender import flush, queue_status
+from configuration import SetupError, claude_home, classifier_state, ingest_endpoint, ingest_token
 from diagnostics import report_error
 
 
