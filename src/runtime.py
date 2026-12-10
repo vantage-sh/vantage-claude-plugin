@@ -30,7 +30,7 @@ def start_background(module, *args, env=None):
     launcher = "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)"
     environment = dict(os.environ if env is None else env)
     subprocess.Popen(
-        [sys.executable, "-E", "-s", "-B", "-c", launcher, repo_root, module, *args],
+        [sys.executable, "-I", "-B", "-c", launcher, repo_root, module, *args],
         env=environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

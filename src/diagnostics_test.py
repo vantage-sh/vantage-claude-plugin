@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from . import diagnostics, outbox, sender
+from . import __main__ as cli_main, diagnostics, outbox, sender
 from .classifier import VantageHTTPError, refresh_classifier
 from .endpoints import CLASSIFIER_TOKEN_ENV, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV
 from .otel import ExportRejected, ExportUnavailable
@@ -210,6 +210,18 @@ class DiagnosticsTest(unittest.TestCase):
                     self.assertEqual(sender.flush(home), 0)
                 report.assert_called_once_with(home, code, "attribution_sender", http_status=error.http_status)
                 self.assertEqual(outbox.queue_status(home), counts)
+
+    def test_unhandled_hook_exception_reports_diagnostic_and_fails_open(self):
+        from io import StringIO
+
+        payload = json.dumps({"hook_event_name": "Stop", "session_id": "s", "prompt_id": "p"})
+        with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}), patch.object(
+            sys, "argv", ["cli", "Stop"]
+        ), patch.object(sys, "stdin", StringIO(payload)), patch(
+            "src.hooks.hook", side_effect=RuntimeError("boom")
+        ), patch("src.diagnostics.report_error") as report:
+            self.assertEqual(cli_main.main(), 0)
+        report.assert_called_once_with(self.home.resolve(), "local_state_error", "attribution", hook="Stop")
 
 if __name__ == "__main__":
     unittest.main()

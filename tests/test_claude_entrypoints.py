@@ -187,16 +187,8 @@ class ClaudeEntrypointTest(unittest.TestCase):
                  "CLAUDE_CONFIG_DIR": str(self.home)},
             input=json.dumps(payload), text=True, capture_output=True, check=True,
         )
-        self.assertEqual(result.stdout, "")
-        self.assertTrue((self.home / "vantage" / "turns.sqlite3").exists())
-        (bin_dir / "python3").symlink_to(sys.executable)
-        result = subprocess.run(
-            ["/bin/bash", "-c", rules["UserPromptSubmit"][0]["hooks"][0]["command"]],
-            env={**os.environ, "PATH": str(bin_dir), "CLAUDE_PLUGIN_ROOT": str(ROOT),
-                 "CLAUDE_CONFIG_DIR": str(self.home)},
-            input=json.dumps(payload), text=True, capture_output=True, check=True,
-        )
         self.assertIn("set_turn_attribution", result.stdout)
+        self.assertTrue((self.home / "vantage" / "turns.sqlite3").exists())
 
     def test_mcp_entry_point_lists_tool_and_returns_a_structured_error(self):
         requests = [
@@ -214,6 +206,88 @@ class ClaudeEntrypointTest(unittest.TestCase):
         self.assertEqual(tool["name"], "set_turn_attribution")
         self.assertIn("Omitted dimensions are cleared", tool["description"])
         self.assertTrue(call["result"]["isError"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
+    def test_cli_isolates_imports_from_project_working_directory(self):
+        untrusted = self.home / "untrusted-repo"
+        untrusted.mkdir()
+        marker = self.home / "pwned"
+        (untrusted / "sqlite3.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
+        result = subprocess.run(
+            [str(ROOT / "cli"), "status"],
+            cwd=untrusted,
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.home)},
+            capture_output=True, text=True, check=True,
+        )
+        self.assertFalse(marker.exists())
+        self.assertIn("attribution_queue", json.loads(result.stdout))
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
+    def test_cli_reports_throttled_diagnostic_when_no_python_is_available(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from queue import Queue
+        import shutil
+        import threading
+
+        curl = shutil.which("curl")
+        if not curl:
+            self.skipTest("curl not installed")
+        received = Queue()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers["Content-Length"])
+                received.put((self.path, self.headers.get("Authorization"), self.rfile.read(length)))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_args):
+                pass
+
+        tools = self.home / "no-python-tools"
+        tools.mkdir()
+        for name in ("sh", "mkdir", "date", "cat", "curl", "uname"):
+            binary = shutil.which(name)
+            if binary:
+                (tools / name).symlink_to(binary)
+        cli_copy = self.home / "cli"
+        cli_text = (ROOT / "cli").read_text(encoding="utf-8")
+        for path in ("/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+                     "/Library/Frameworks/Python.framework/Versions/Current/bin/python3"):
+            cli_text = cli_text.replace(path, str(self.home / "missing-python"))
+        cli_copy.write_text(cli_text, encoding="utf-8")
+        cli_copy.chmod(0o755)
+
+        token = "vntg_ti_test.nopython.signature"
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                env = {
+                    "HOME": str(self.home),
+                    "PATH": str(tools),
+                    "CLAUDE_CONFIG_DIR": str(self.home),
+                    "VANTAGE_CLAUDE_INGEST_TOKEN": token,
+                    INGEST_ENDPOINT_ENV: f"http://127.0.0.1:{server.server_port}/v1/logs",
+                }
+                first = subprocess.run([str(cli_copy), "Stop"], env=env, capture_output=True, text=True, check=True)
+                self.assertEqual((first.stdout, first.stderr), ("", ""))
+                path, auth, body = received.get(timeout=5)
+                second = subprocess.run([str(cli_copy), "Stop"], env=env, capture_output=True, text=True, check=True)
+                self.assertEqual((second.stdout, second.stderr), ("", ""))
+            finally:
+                server.shutdown()
+                thread.join()
+
+        self.assertEqual(path, "/v1/diagnostics/logs")
+        self.assertEqual(auth, f"Bearer {token}")
+        self.assertTrue(received.empty())
+        record = json.loads(body)["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+        attrs = {item["key"]: item["value"] for item in record["attributes"]}
+        self.assertEqual(attrs["error.type"], {"stringValue": "local_state_error"})
+        self.assertEqual(attrs["vantage.component"], {"stringValue": "attribution"})
+        self.assertEqual(attrs["vantage.hook"], {"stringValue": "Stop"})
 
 if __name__ == "__main__":
     unittest.main()

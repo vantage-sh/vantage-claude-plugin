@@ -2,16 +2,8 @@
   "mcpServers": {
     "vantage_local": {
       "type": "stdio",
-      "command": "python3",
-      "args": [
-        "-E",
-        "-s",
-        "-B",
-        "-c",
-        "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module('src', run_name='__main__', alter_sys=True)",
-        "${CLAUDE_PLUGIN_ROOT}",
-        "mcp"
-      ]
+      "command": "bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/cli", "mcp"]
     }
   }
 }

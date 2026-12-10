@@ -63,6 +63,11 @@ def main():
         message = str(error) if isinstance(error, SetupError) else "Local Vantage state is unavailable."
         print(message, file=sys.stderr)
         return 1
+    except Exception:
+        if is_hook:
+            _report_hook_error(home, hook_event)
+            return 0
+        raise
     return 0
 
 if __name__ == "__main__":

@@ -1,11 +1,9 @@
 """Handle Claude Code hook events and orchestrate turn attribution."""
 import json
-import os
 from pathlib import Path
 
 from .attribution import REFERENCE, delete_previous_turn, load_turn, record_turn
 from .classifier import classifier_revision, classifier_snapshot_path, classifier_state, refresh_classifier, settings_lock
-from .diagnostics import report_error
 from .endpoints import ingest_token
 from .git import git_observation
 from .outbox import queue_turn, start_sender
@@ -62,9 +60,6 @@ def hook(home, payload):
     scope, observation = git_observation(Path(cwd))
     classifier = classifier_revision(state) if state else ""
     inherited = record_turn(home, session_id, prompt_id, scope, observation, classifier)
-    if os.environ.get("VANTAGE_MCP_UNAVAILABLE") == "1":
-        report_error(home, "mcp_unavailable", "attribution", hook="UserPromptSubmit", severity="warn")
-        return None
     if not state:
         return None
 

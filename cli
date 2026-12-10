@@ -5,11 +5,9 @@ usable_python() {
     if [ "$1" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ]; then
         xcode-select -p >/dev/null 2>&1 || return 1
     fi
-    "$@" -E -s -B -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 8))' </dev/null >/dev/null 2>&1
+    "$@" -I -B -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 8) or sqlite3.sqlite_version_info < (3, 24))' </dev/null >/dev/null 2>&1
 }
 
-# MCP uses python3 directly. A hook running through a fallback can still save
-# Git context and flush the outbox, but should not ask Claude to call the tool.
 case "$0" in
     */*) launcher_path=$0 ;;
     *) launcher_path=$(command -v "$0") || exit 1 ;;
@@ -18,21 +16,84 @@ repo_root="${launcher_path%/*}"
 run_module='import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("src", run_name="__main__", alter_sys=True)'
 python3_path=$(command -v python3 2>/dev/null)
 if usable_python "$python3_path"; then
-    exec "$python3_path" -E -s -B -c "$run_module" "$repo_root" "$@"
+    exec "$python3_path" -I -B -c "$run_module" "$repo_root" "$@"
 fi
 
-export VANTAGE_MCP_UNAVAILABLE=1
 for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3 \
     /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
     "$(command -v python 2>/dev/null)"; do
     if usable_python "$candidate"; then
-        exec "$candidate" -E -s -B -c "$run_module" "$repo_root" "$@"
+        exec "$candidate" -I -B -c "$run_module" "$repo_root" "$@"
     fi
 done
 launcher=$(command -v py 2>/dev/null)
 if usable_python "$launcher" -3; then
-    exec "$launcher" -3 -E -s -B -c "$run_module" "$repo_root" "$@"
+    exec "$launcher" -3 -I -B -c "$run_module" "$repo_root" "$@"
 fi
+report_missing_python() {
+    case "$VANTAGE_CLAUDE_INGEST_TOKEN" in
+        vntg_ti_*) ;;
+        *) return 0 ;;
+    esac
+    command -v curl >/dev/null 2>&1 || return 0
+    config_dir=${CLAUDE_CONFIG_DIR:-"$HOME/.claude"}
+    state_dir="$config_dir/vantage"
+    mkdir -p "$state_dir" 2>/dev/null || return 0
+    [ ! -L "$state_dir" ] && [ -d "$state_dir" ] || return 0
+    throttle_file="$state_dir/python-unavailable.ts"
+    [ ! -L "$throttle_file" ] || return 0
+    now=$(date +%s 2>/dev/null) || return 0
+    if [ -f "$throttle_file" ]; then
+        last=$(cat "$throttle_file" 2>/dev/null)
+        case "$last" in
+            *[!0-9]*|"") ;;
+            *) [ $((now - last)) -lt 3600 ] && return 0 ;;
+        esac
+    fi
+    printf '%s\n' "$now" > "$throttle_file" 2>/dev/null || return 0
+    base_url=${VANTAGE_CLAUDE_INGEST_ENDPOINT:-"https://ingest.vantage.sh/v1/logs"}
+    case "$base_url" in
+        *[[:space:]]*|*\\*|*@*) return 0 ;;
+    esac
+    scheme=${base_url%%://*}
+    [ "$scheme" != "$base_url" ] || return 0
+    rest=${base_url#*://}
+    authority=${rest%%[/?#]*}
+    [ -n "$authority" ] || return 0
+    case "$scheme" in
+        https) ;;
+        http)
+            host_only=${authority%:*}
+            port_part=${authority#"$host_only"}
+            case "$authority" in
+                localhost|127.0.0.1|"[::1]") ;;
+                localhost:*|127.0.0.1:*|"[::1]":*)
+                    port_num=${port_part#:}
+                    case "$port_num" in
+                        ""|*[!0-9]*|0) return 0 ;;
+                    esac
+                    ;;
+                *) return 0 ;;
+            esac
+            ;;
+        *) return 0 ;;
+    esac
+    diag_url="${scheme}://${authority}/v1/diagnostics/logs"
+    hook_attr=""
+    case "$1" in
+        SessionStart|UserPromptSubmit|Stop)
+            hook_attr=",{\"key\":\"vantage.hook\",\"value\":{\"stringValue\":\"$1\"}}"
+            ;;
+    esac
+    payload="{\"resourceLogs\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"vantage-claude-plugin\"}}]},\"scopeLogs\":[{\"scope\":{\"name\":\"vantage-claude-plugin\"},\"logRecords\":[{\"timeUnixNano\":\"${now}000000000\",\"severityNumber\":17,\"severityText\":\"ERROR\",\"attributes\":[{\"key\":\"event.name\",\"value\":{\"stringValue\":\"plugin.error\"}},{\"key\":\"error.type\",\"value\":{\"stringValue\":\"local_state_error\"}},{\"key\":\"vantage.component\",\"value\":{\"stringValue\":\"attribution\"}}${hook_attr}]}]}]}]}"
+    (printf 'header = "Authorization: Bearer %s"\n' "$VANTAGE_CLAUDE_INGEST_TOKEN" | \
+        curl -sS --max-time 2 -X POST -K - \
+            -H "Content-Type: application/json" \
+            --data "$payload" \
+            "$diag_url" >/dev/null 2>&1) &
+}
+
+report_missing_python "$1"
 case "$1" in
     hook|SessionStart|UserPromptSubmit|Stop) exit 0 ;;
 esac
