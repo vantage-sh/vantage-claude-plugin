@@ -1,5 +1,7 @@
+from contextlib import contextmanager
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -273,3 +275,67 @@ class OutboxTest(unittest.TestCase):
                 remaining_revisions = [row[0] for row in connection.execute("SELECT prompt_id FROM turn_revisions").fetchall()]
             self.assertEqual(remaining_events, [outbox._turn_event_id("session", "fresh-rejected", 1)])
             self.assertEqual(remaining_revisions, ["fresh-rejected"])
+
+    def forget_revisions(self):
+        # Simulate rows queued by a plugin version that predates turn_revisions.
+        with outbox.outbox(self.home) as connection:
+            connection.execute("DELETE FROM turn_revisions")
+
+    @patch("src.sender.export_record")
+    def test_changed_legacy_pending_row_is_superseded_in_place(self, export):
+        with self.managed():
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            self.forget_revisions()
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+            self.assertEqual(sender.flush(self.home), 1)
+        payload = json.loads(export.call_args.args[1])
+        self.assertEqual(payload["revision"], 1)
+        self.assertEqual(json.loads(payload["state"])["git"][0]["facts"]["head"], "bbb")
+
+    @patch("src.sender.export_record")
+    def test_changed_legacy_sent_row_emits_next_revision(self, export):
+        with self.managed():
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            self.assertEqual(sender.flush(self.home), 1)
+            self.forget_revisions()
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+            self.assertEqual(sender.flush(self.home), 1)
+        revisions = [json.loads(call.args[1])["revision"] for call in export.call_args_list]
+        self.assertEqual(revisions, [1, 2])
+
+    @patch("src.sender.export_record")
+    def test_stop_failure_with_the_same_snapshot_is_not_a_new_revision(self, export):
+        with self.managed():
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            self.assertEqual(sender.flush(self.home), 1)
+            outbox.queue_turn(
+                self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"},
+                capture_source="StopFailure",
+            )
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 0})
+        export.assert_called_once()
+
+    def test_superseded_payload_is_committed_before_the_sender_lock_is_released(self):
+        outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {})
+        real_lock = outbox.sender_lock
+        observed = []
+
+        @contextmanager
+        def observing_lock(home):
+            with real_lock(home) as idle:
+                yield idle
+            # A sender could take the lock here and read the row.
+            reader = sqlite3.connect(str(self.home / "vantage" / "attribution-outbox.sqlite3"))
+            try:
+                observed.append(reader.execute("SELECT payload FROM events").fetchone()[0])
+            finally:
+                reader.close()
+
+        with patch("src.outbox.sender_lock", observing_lock):
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {})
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(json.loads(json.loads(observed[0])["state"])["git"][0]["facts"]["head"], "bbb")

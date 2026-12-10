@@ -75,10 +75,11 @@ def _turn_event_id(session_id, prompt_id, revision):
     suffix = "" if revision == 1 else f"/rev/{revision}"
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"vantage/claude_code/turn/{session_id}/{prompt_id}{suffix}"))
 
-def _turn_fingerprint(facts, tags, classifier_ran, capture_source):
+def _turn_fingerprint(facts, tags, classifier_ran):
+    # The capture source is metadata: a StopFailure after a Stop with the same
+    # snapshot is not a new revision.
     canonical = json.dumps(
         {
-            "capture_source": capture_source,
             "classifier_ran": bool(classifier_ran),
             "facts": facts,
             "tags": tags,
@@ -101,7 +102,6 @@ def _payload_fingerprint(raw_payload):
         facts,
         tags,
         bool(state.get("classifier_ran")),
-        payload.get("vantage.capture.source", "Stop"),
     )
 
 def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classifier_ran=False, capture_source="Stop"):
@@ -120,7 +120,7 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classif
     if classifier_ran:
         execution["classifier_ran"] = True
     merged_tags = {**git_tags, **classifier_tags, **dict.fromkeys(execution, "true")}
-    fingerprint = _turn_fingerprint(facts, merged_tags, classifier_ran, capture_source)
+    fingerprint = _turn_fingerprint(facts, merged_tags, classifier_ran)
     credential = queue_credential(token, ingest_endpoint())
 
     def build_payload(event_id, revision):
@@ -171,46 +171,20 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classif
                     (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
                 )
                 return
+            # Adopt a row queued before turn_revisions existed as revision 1. A sent or
+            # rejected row no longer has its payload, so any later snapshot is a new revision.
             legacy_status, legacy_payload = legacy
-            if legacy_status != "pending" or not legacy_payload:
-                return
-            if _payload_fingerprint(legacy_payload) == fingerprint:
-                connection.execute(
-                    """
-                    INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
-                )
-                return
-            with sender_lock(home) as idle:
-                if idle:
-                    updated = connection.execute(
-                        "UPDATE events SET credential = ?, timestamp_ns = ?, payload = ? WHERE event_id = ? AND status = 'pending'",
-                        (credential, ended_ns, build_payload(event_id, 1), event_id),
-                    ).rowcount
-                    if updated == 1:
-                        connection.execute(
-                            """
-                            INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
-                            VALUES (?, ?, ?, ?, ?, ?)
-                            """,
-                            (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
-                        )
-                        return
-            next_event_id = _turn_event_id(session_id, prompt_id, 2)
-            connection.execute(
-                "INSERT OR IGNORE INTO events (event_id, credential, timestamp_ns, payload) VALUES (?, ?, ?, ?)",
-                (next_event_id, credential, ended_ns, build_payload(next_event_id, 2)),
-            )
+            legacy_fingerprint = (
+                _payload_fingerprint(legacy_payload) if legacy_status == "pending" and legacy_payload else None
+            ) or ""
             connection.execute(
                 """
                 INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (session_id, prompt_id, 2, next_event_id, fingerprint, ended_ns),
+                (session_id, prompt_id, 1, event_id, legacy_fingerprint, ended_ns),
             )
-            return
+            existing = (1, event_id, legacy_fingerprint)
 
         revision, current_event_id, previous_fingerprint = existing
         if previous_fingerprint == fingerprint:
@@ -226,6 +200,9 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classif
                         "UPDATE turn_revisions SET fingerprint = ?, updated_ns = ? WHERE session_id = ? AND prompt_id = ?",
                         (fingerprint, ended_ns, session_id, prompt_id),
                     )
+                    # Commit while the sender lock is still held. Otherwise a sender that starts
+                    # in between could export the old payload and then mark the new one sent.
+                    connection.commit()
                     return
         next_revision = revision + 1
         next_event_id = _turn_event_id(session_id, prompt_id, next_revision)

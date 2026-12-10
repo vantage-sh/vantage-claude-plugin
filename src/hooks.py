@@ -82,6 +82,8 @@ def hook(home, payload):
         return None
     prompt_id = payload.get("prompt_id")
     if event == "StopFailure" and prompt_id is None:
+        # Without a prompt ID, attribute the failure to the session's active turn. If the
+        # failed prompt's UserPromptSubmit hook did not record a turn, that is the previous prompt.
         enqueue_completed_turn(home, session_id, None, payload.get("cwd"), capture_source=event)
         return None
     if not isinstance(prompt_id, str) or not REFERENCE.fullmatch(prompt_id):
