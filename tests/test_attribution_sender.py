@@ -111,8 +111,11 @@ class SenderTest(unittest.TestCase):
             self.assertEqual(sender.flush(self.home), 1)
         rows, _ = export.call_args.args
         inherited = json.loads(json.loads(rows[0][2])["state"])
-        self.assertEqual(inherited["tags"], {"ticket": "EXAMPLE-123", "hooks_ran": "true"})
-        self.assertNotIn("classifier_ran", inherited)
+        self.assertEqual(inherited["tags"], {
+            "ticket": "EXAMPLE-123", "hooks_ran": "true", "classifier_ran": "true",
+        })
+        self.assertIs(inherited["classifier_ran"], True)
+        self.assertEqual(inherited["tag_sources"]["classifier_ran"], "plugin")
 
     @patch("attribution.start_sender")
     @patch("attribution.git_observation", return_value=("repo", {
@@ -176,10 +179,18 @@ class SenderTest(unittest.TestCase):
             hook(self.home, submit)
             with patch("attribution.git_observation", return_value=("scope", {"branch": "feature"})):
                 hook(self.home, {**submit, "hook_event_name": "Stop"})
-            self.assertEqual(sender.flush(self.home), 3)
+            inherited = {**submit, "prompt_id": "next"}
+            context = hook(self.home, inherited)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("Current attribution: {}", context)
+            hook(self.home, {**inherited, "hook_event_name": "Stop"})
+            with patch("attribution.git_observation", return_value=("scope", {"branch": "feature"})):
+                changed_scope = {**submit, "prompt_id": "different-branch"}
+                hook(self.home, changed_scope)
+                hook(self.home, {**changed_scope, "hook_event_name": "Stop"})
+            self.assertEqual(sender.flush(self.home), 5)
 
         rows, _ = export.call_args.args
-        old, old_active, saved = [json.loads(json.loads(row[2])["state"]) for row in rows]
+        old, old_active, saved, reused, changed = [json.loads(json.loads(row[2])["state"]) for row in rows]
         self.assertEqual(old["tags"], {"purpose": "development", "hooks_ran": "true"})
         self.assertEqual(old_active["tags"], {"purpose": "research", "hooks_ran": "true"})
         self.assertNotIn("classifier_ran", old)
@@ -188,6 +199,9 @@ class SenderTest(unittest.TestCase):
         self.assertIs(saved["classifier_ran"], True)
         self.assertEqual(saved["git"], [{"facts": {"branch": "feature"}}])
         self.assertEqual(saved["tag_sources"], {"hooks_ran": "plugin", "classifier_ran": "plugin"})
+        self.assertIs(reused["classifier_ran"], True)
+        self.assertEqual(reused["tags"], {"hooks_ran": "true", "classifier_ran": "true"})
+        self.assertEqual(changed["tags"], {"hooks_ran": "true"})
         with connect(self.home) as connection:
             tables = {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertEqual(tables, {"turns", "previous_turns"})
