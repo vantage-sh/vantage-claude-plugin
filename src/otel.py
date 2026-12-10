@@ -27,16 +27,17 @@ def encode_otlp_attribute(key, value):
     encoded = {"intValue": str(value)} if type(value) is int else {"stringValue": value}
     return {"key": key, "value": encoded}
 
-def encode_logs(rows):
-    records = []
-    for _, timestamp_ns, payload in rows:
-        fields = json.loads(payload)
-        event_name = fields.get("event.name") or DEFAULT_EVENT_NAME
-        records.append({
-            "timeUnixNano": str(timestamp_ns),
-            "body": {"stringValue": event_name},
-            "attributes": [encode_otlp_attribute(key, value) for key, value in fields.items()],
-        })
+def encode_log(timestamp_ns, payload):
+    fields = json.loads(payload)
+    # Older queued records have only the native Claude prompt ID.
+    if "prompt.id" in fields:
+        fields.setdefault("turn.id", fields["prompt.id"])
+    event_name = fields.get("event.name") or DEFAULT_EVENT_NAME
+    record = {
+        "timeUnixNano": str(timestamp_ns),
+        "body": {"stringValue": event_name},
+        "attributes": [encode_otlp_attribute(key, value) for key, value in fields.items()],
+    }
     return json.dumps({
         "resourceLogs": [{
             "resource": {
@@ -45,14 +46,14 @@ def encode_logs(rows):
                     encode_otlp_attribute("vantage.source", "claude_code_hook"),
                 ]
             },
-            "scopeLogs": [{"scope": {"name": SERVICE_NAME}, "logRecords": records}],
+            "scopeLogs": [{"scope": {"name": SERVICE_NAME}, "logRecords": [record]}],
         }]
     }, separators=(",", ":")).encode()
 
-def export(rows, token):
+def export_record(timestamp_ns, payload, token):
     request = urllib.request.Request(
         ingest_endpoint(),
-        data=encode_logs(rows),
+        data=encode_log(timestamp_ns, payload),
         headers={
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",

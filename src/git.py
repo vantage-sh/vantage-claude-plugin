@@ -88,10 +88,9 @@ def git_observation(cwd):
         "default_ref": default_ref or None,
         "ticket": tickets.pop() if len(tickets) == 1 else None,
     }
-    if branch:
-        github_repo = github_repository(cwd)
-        if github_repo:
-            observation["repository"] = github_repo
+    github_repo = github_repository(cwd)
+    if github_repo:
+        observation["repository"] = github_repo
     return scope, observation
 
 def github_pr_tags(repository, branch, head):
@@ -125,6 +124,8 @@ def github_pr_tags(repository, branch, head):
             return None
 
     repo = api(f"repos/{source}", "--jq", "{full_name, fork, parent: .parent.full_name}")
+    if repo is None:
+        return None
     if not isinstance(repo, dict):
         return {}
     base = repo.get("parent") if repo.get("fork") else repo.get("full_name")
@@ -138,6 +139,8 @@ def github_pr_tags(repository, branch, head):
         "-f", f"per_page={GITHUB_PER_PAGE}",
         "--jq", "map({number, state, title, created_at, repo: .head.repo.full_name, ref: .head.ref, sha: .head.sha})",
     )
+    if candidates is None:
+        return None
     if not isinstance(candidates, list) or len(candidates) >= GITHUB_PER_PAGE:
         return {}
     matches = [

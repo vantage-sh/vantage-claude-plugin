@@ -24,8 +24,11 @@ def test_git_observes_detached_head_and_ignores_git_environment_overrides(tmp_pa
         run_git("config", "remote.origin.url", remote)
         _, facts = git_observation(repository)
         assert facts["repository"] == "github.com/org/core"
-    run_git("config", "--unset", "remote.origin.url")
     run_git("checkout", "-q", "--detach")
+    _, detached_github = git_observation(repository)
+    assert detached_github["repository"] == "github.com/org/core"
+    assert detached_github["branch"] is None
+    run_git("config", "--unset", "remote.origin.url")
     with patch.dict(os.environ, {"GIT_DIR": "/invalid", "GIT_WORK_TREE": "/invalid",
                                  "GIT_CONFIG_COUNT": "invalid"}):
         detached_scope, detached = git_observation(repository)
@@ -71,7 +74,7 @@ def test_full_page_of_candidates_is_ambiguous_even_with_one_matching_head():
     with patch("src.git.subprocess.run", side_effect=results):
         assert github_pr_tags("github.com/org/repo", "main", "abc") == {}
 
-def test_unavailable_gh_omits_pr_tags():
+def test_unavailable_gh_signals_transient_failure():
     for failure in (FileNotFoundError(), subprocess.TimeoutExpired("gh", 1)):
         with patch("src.git.subprocess.run", side_effect=failure):
-            assert github_pr_tags("github.com/org/repo", "main", "abc") == {}
+            assert github_pr_tags("github.com/org/repo", "main", "abc") is None

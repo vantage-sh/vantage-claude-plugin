@@ -103,7 +103,9 @@ class ClaudeEntrypointTest(unittest.TestCase):
         with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
             self.assertIsNone(hook(self.home, {"hook_event_name": "SessionStart"}))
             fetch.assert_called_once_with(DEFAULT_CLASSIFIER_ENDPOINT, CLASSIFIER_TOKEN)
-            cache = self.home / "vantage" / "classifier.json"
+            caches = list((self.home / "vantage").glob("classifier-*.json"))
+            self.assertEqual(len(caches), 1)
+            cache = caches[0]
             self.assertFalse((cache.parent / "classifier-token").exists())
             self.assertNotIn(CLASSIFIER_TOKEN, cache.read_text())
             prompt_id = "550e8400-e29b-41d4-a716-446655440000"

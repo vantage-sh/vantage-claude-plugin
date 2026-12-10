@@ -203,7 +203,7 @@ class DiagnosticsTest(unittest.TestCase):
             home = self.home / code
             with self.subTest(code=code), patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
                 outbox.queue_turn(home, TOKEN, "session", "first-turn", {}, {})
-                with patch("src.sender.export", side_effect=error), patch(
+                with patch("src.sender.export_record", side_effect=error), patch(
                     "src.sender.report_error",
                     side_effect=queue_another_turn,
                 ) as report:

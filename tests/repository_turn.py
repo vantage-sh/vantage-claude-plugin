@@ -38,7 +38,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/plugins/classifier":
+        if self.path == "/plugins/realtime_ai_classifier":
             self.json_response({"classifier_markdown": "Record the purpose of this turn."})
         else:
             self.send_error(404)
@@ -116,7 +116,7 @@ def check_turn(marketplace, root, server, host_python):
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
         "ENABLE_TOOL_SEARCH": "false", "ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_API_KEY": "local-test",
         "VANTAGE_CLASSIFIER_TOKEN": "vntg_cr_fixture.local.signature",
-        "VANTAGE_CLASSIFIER_ENDPOINT": endpoint + "/plugins/classifier",
+        "VANTAGE_CLASSIFIER_ENDPOINT": endpoint + "/plugins/realtime_ai_classifier",
         "VANTAGE_CLAUDE_INGEST_TOKEN": "vntg_ti_fixture.local.signature",
         "VANTAGE_CLAUDE_INGEST_ENDPOINT": endpoint + "/v1/logs",
     }
@@ -141,6 +141,7 @@ def check_turn(marketplace, root, server, host_python):
     if server.reference is not None:
         assert fields["session.id"] == server.reference["session_id"]
         assert fields["prompt.id"] == server.reference["prompt_id"]
+        assert fields["turn.id"] == server.reference["prompt_id"]
     state = json.loads(fields["state"])
     expected_tags = {"ticket_id": "DEMO-123", "hooks_ran": "true"}
     if server.used_mcp:

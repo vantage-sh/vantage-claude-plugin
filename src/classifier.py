@@ -72,12 +72,10 @@ def classifier_state(home):
     token = classifier_token()
     if is_valid_token(token, CLASSIFIER_TOKEN_PREFIX):
         try:
-            cache = read_json(home / "vantage" / "classifier.json")
+            identity = classifier_identity(token, classifier_endpoint())
+            cache = read_json(classifier_cache_path(home, identity))
             markdown = cache.get("markdown")
-            if (
-                cache.get("credential") == classifier_identity(token, classifier_endpoint())
-                and isinstance(markdown, str) and markdown.strip()
-            ):
+            if cache.get("credential") == identity and isinstance(markdown, str) and markdown.strip():
                 return cache
         except (SetupError, OSError):
             pass
@@ -87,15 +85,17 @@ def refresh_classifier(home):
     token = classifier_token()
     if not is_valid_token(token, CLASSIFIER_TOKEN_PREFIX):
         return
-    cache = private_dir(home) / "classifier.json"
+    cache = None
     try:
         destination = classifier_endpoint()
         identity = classifier_identity(token, destination)
+        cache = private_dir(home) / f"classifier-{identity}.json"
         markdown = get_json(destination, token).get("classifier_markdown")
         if not isinstance(markdown, str) or not markdown.strip():
             raise SetupError("Vantage returned an empty classifier document.")
     except (SetupError, OSError) as error:
-        cache.unlink(missing_ok=True)
+        if cache is not None:
+            cache.unlink(missing_ok=True)
         report_error(
             home,
             "classifier_fetch_failed",

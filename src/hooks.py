@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from .attribution import REFERENCE, delete_previous_turn, load_turn, record_turn
-from .classifier import classifier_revision, classifier_snapshot_path, classifier_state, refresh_classifier, settings_lock
+from .classifier import classifier_revision, classifier_snapshot_path, classifier_state, refresh_classifier
 from .endpoints import ingest_token
 from .git import git_observation
 from .outbox import queue_turn, start_sender
@@ -21,9 +21,9 @@ def enqueue_completed_turn(home, session_id, prompt_id, cwd):
         return
     turn = load_turn(home, session_id, prompt_id)
     if turn:
-        observation, tags, classifier_ran, _is_current = turn
+        observation, tags, classifier_ran, is_current = turn
         facts = json.loads(observation)
-        if isinstance(cwd, str) and Path(cwd).is_absolute():
+        if is_current and isinstance(cwd, str) and Path(cwd).is_absolute():
             _, latest_facts = git_observation(Path(cwd))
             facts = latest_facts or facts
         queue_turn(
@@ -39,8 +39,7 @@ def hook(home, payload):
     event = payload.get("hook_event_name")
     if event == "SessionStart":
         start_sender(home)
-        with settings_lock(home):
-            refresh_classifier(home)
+        refresh_classifier(home)
         return None
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not REFERENCE.fullmatch(session_id):

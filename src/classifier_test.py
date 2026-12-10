@@ -23,7 +23,7 @@ def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_fail
         fetch.assert_not_called()
         assert classifier_state(tmp_path) is None
 
-        staging = "https://api.staging.vantage.sh/plugins/classifier"
+        staging = "https://api.staging.vantage.sh/plugins/realtime_ai_classifier"
         token = "vntg_cr_example.test.signature"
         monkeypatch.setenv(CLASSIFIER_TOKEN_ENV, token)
         monkeypatch.setenv(CLASSIFIER_ENDPOINT_ENV, staging)
@@ -36,6 +36,27 @@ def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_fail
         fetch.side_effect = VantageHTTPError(401)
         refresh_classifier(tmp_path)
         assert classifier_state(tmp_path) is None
+
+def test_concurrent_endpoints_keep_separate_classifier_caches(tmp_path, monkeypatch):
+    staging = "https://api.staging.vantage.sh/plugins/realtime_ai_classifier"
+    token = "vntg_cr_example.test.signature"
+    monkeypatch.setenv(CLASSIFIER_TOKEN_ENV, token)
+
+    monkeypatch.setenv(CLASSIFIER_ENDPOINT_ENV, DEFAULT_CLASSIFIER_ENDPOINT)
+    with patch("src.classifier.get_json", return_value={"classifier_markdown": "# Production"}):
+        refresh_classifier(tmp_path)
+
+    monkeypatch.setenv(CLASSIFIER_ENDPOINT_ENV, staging)
+    with patch("src.classifier.get_json", return_value={"classifier_markdown": "# Staging"}):
+        refresh_classifier(tmp_path)
+    assert classifier_state(tmp_path)["markdown"] == "# Staging"
+
+    with patch("src.classifier.get_json", side_effect=VantageHTTPError(503)):
+        refresh_classifier(tmp_path)
+    assert classifier_state(tmp_path) is None
+
+    monkeypatch.setenv(CLASSIFIER_ENDPOINT_ENV, DEFAULT_CLASSIFIER_ENDPOINT)
+    assert classifier_state(tmp_path)["markdown"] == "# Production"
 
 def test_classifier_transport_rejects_redirects_http_errors_and_oversize_responses():
     paths = []

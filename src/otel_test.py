@@ -16,7 +16,7 @@ class ExportTest(unittest.TestCase):
     @patch.dict(os.environ, {INGEST_ENDPOINT_ENV: DEFAULT_INGEST_ENDPOINT})
     @patch("src.otel.urllib.request.build_opener")
     def test_export_posts_otlp_json_with_bearer_and_checks_acknowledgment(self, opener):
-        rows = [("event-1", 123, json.dumps({"prompt.id": "tu-1", "revision": 1}))]
+        payload = json.dumps({"prompt.id": "tu-1", "revision": 1})
         response = MagicMock()
         response.status = 200
         response.headers = Message()
@@ -25,7 +25,7 @@ class ExportTest(unittest.TestCase):
         transport = opener.return_value
         transport.open.return_value.__enter__.return_value = response
 
-        otel.export(rows, TOKEN)
+        otel.export_record(123, payload, TOKEN)
         request = transport.open.call_args.args[0]
         self.assertEqual(request.full_url, "https://ingest.vantage.sh/v1/logs")
         self.assertEqual(request.get_method(), "POST")
@@ -37,15 +37,16 @@ class ExportTest(unittest.TestCase):
         event = resource["scopeLogs"][0]["logRecords"][0]
         self.assertEqual(event["body"]["stringValue"], "vantage.turn_attribution")
         self.assertIn({"key": "prompt.id", "value": {"stringValue": "tu-1"}}, event["attributes"])
+        self.assertIn({"key": "turn.id", "value": {"stringValue": "tu-1"}}, event["attributes"])
         self.assertIn({"key": "revision", "value": {"intValue": "1"}}, event["attributes"])
 
         response.read.return_value = b'{"partialSuccess":{"rejectedLogRecords":"1"}}'
         with self.assertRaises(otel.ExportRejected):
-            otel.export(rows, TOKEN)
+            otel.export_record(123, payload, TOKEN)
         headers = Message()
         headers["Retry-After"] = "22"
         transport.open.side_effect = HTTPError(DEFAULT_INGEST_ENDPOINT, 503, "retry", headers, BytesIO())
         with self.assertRaises(otel.ExportUnavailable) as error:
-            otel.export(rows, TOKEN)
+            otel.export_record(123, payload, TOKEN)
         self.assertEqual(error.exception.retry_after, 22)
         self.assertEqual(error.exception.http_status, 503)

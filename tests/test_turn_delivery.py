@@ -116,7 +116,7 @@ class TurnDeliveryTest(unittest.TestCase):
         for private in (TOKEN, payload["last_assistant_message"], payload["transcript_path"]):
             self.assertNotIn(private.encode(), body)
         self.assertEqual(event["prompt.id"], prompt_id)
-        self.assertNotIn("turn.id", event)
+        self.assertEqual(event["turn.id"], prompt_id)
         self.assertEqual(event["agent"], "claude_code")
         state = json.loads(event["state"])
         self.assertEqual(state["tags"], {
@@ -215,6 +215,34 @@ class TurnDeliveryTest(unittest.TestCase):
         self.assertEqual(outbox.queue_status(self.home)["pending"], 0)
 
     @patch("src.hooks.start_sender")
+    def test_delayed_stop_keeps_superseded_turn_git_observation(self, _wake):
+        self.git("checkout", "-qb", "feature/OLD-123")
+        hook(self.home, {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "session",
+            "prompt_id": "turn-a",
+            "cwd": str(self.repo),
+        })
+        self.git("checkout", "-qb", "feature/NEW-456")
+        hook(self.home, {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "session",
+            "prompt_id": "turn-b",
+            "cwd": str(self.repo),
+        })
+        hook(self.home, {
+            "hook_event_name": "Stop",
+            "session_id": "session",
+            "prompt_id": "turn-a",
+            "cwd": str(self.repo),
+        })
+        self.assertEqual(sender.flush(self.home), 1)
+        fields, _ = self.receive()
+        state = json.loads(fields["state"])
+        self.assertEqual(state["git"][0]["facts"]["branch"], "feature/OLD-123")
+        self.assertEqual(state["tags"], {"ticket_id": "OLD-123", "hooks_ran": "true"})
+
+    @patch("src.hooks.start_sender")
     @patch("src.hooks.classifier_state", return_value={"credential": "managed", "markdown": "# Classifier"})
     def test_hooks_upgrade_legacy_turns_database_without_losing_data(self, _classifier, _wake):
         database = self.home / "vantage" / "turns.sqlite3"
@@ -257,12 +285,7 @@ class TurnDeliveryTest(unittest.TestCase):
         hook(self.home, {**reused_submit, "hook_event_name": "Stop"})
         self.assertEqual(sender.flush(self.home), 4)
 
-        _, body = self.receiver.requests.get(timeout=10)
-        records = json.loads(body)["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
-        states = [
-            json.loads({item["key"]: next(iter(item["value"].values())) for item in record["attributes"]}["state"])
-            for record in records
-        ]
+        states = [json.loads(self.receive()[0]["state"]) for _ in range(4)]
         self.assertEqual(states[0]["tags"], {"purpose": "development", "hooks_ran": "true"})
         self.assertNotIn("classifier_ran", states[0])
         self.assertEqual(states[1]["tags"], {"purpose": "research", "hooks_ran": "true"})

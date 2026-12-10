@@ -27,7 +27,7 @@ class OutboxTest(unittest.TestCase):
     def managed(self, token=TOKEN):
         return patch.dict(os.environ, {INGEST_TOKEN_ENV: token})
 
-    @patch("src.sender.export")
+    @patch("src.sender.export_record")
     def test_retries_same_events_after_backoff_and_keeps_other_credentials_separate(self, export):
         outbox.queue_turn(self.home, TOKEN, "session", "turn", {}, {})
         with self.managed("vntg_ti_other.attribution.signature"):
@@ -61,7 +61,7 @@ class OutboxTest(unittest.TestCase):
         else:
             self.assertTrue(options["start_new_session"])
 
-    @patch("src.sender.export")
+    @patch("src.sender.export_record")
     def test_cancelled_export_is_retried_with_the_same_event(self, export):
         outbox.queue_turn(self.home, TOKEN, "session", "prompt", {}, {})
         with self.managed():
@@ -73,7 +73,7 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(sender.flush(self.home), 1)
         self.assertEqual(export.call_args_list[0], export.call_args_list[1])
 
-    @patch("src.sender.export")
+    @patch("src.sender.export_record")
     def test_switching_destinations_does_not_send_queued_records_to_the_new_endpoint(self, export):
         with self.managed(), patch.dict(os.environ, {
             INGEST_ENDPOINT_ENV: "https://ingest-staging.vantage.sh/v1/logs",
@@ -87,7 +87,7 @@ class OutboxTest(unittest.TestCase):
         }):
             self.assertEqual(sender.flush(self.home), 1)
 
-    @patch("src.sender.export", side_effect=ExportRejected())
+    @patch("src.sender.export_record", side_effect=ExportRejected())
     def test_rejected_events_remain_available_without_another_send(self, export):
         outbox.queue_turn(self.home, TOKEN, "session", "turn", {}, {})
         with self.managed():
@@ -96,7 +96,28 @@ class OutboxTest(unittest.TestCase):
         export.assert_called_once()
         self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 1})
 
-    @patch("src.sender.export")
+    @patch("src.sender.export_record")
+    def test_one_rejected_record_does_not_quarantine_its_neighbors(self, export):
+        for prompt in ("first", "rejected", "last"):
+            outbox.queue_turn(self.home, TOKEN, "session", prompt, {}, {})
+        export.side_effect = [None, ExportRejected(), None]
+        with self.managed():
+            self.assertEqual(sender.flush(self.home), 2)
+            self.assertEqual(sender.flush(self.home), 0)
+        self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 1})
+        self.assertEqual([json.loads(call.args[1])["prompt.id"] for call in export.call_args_list],
+                         ["first", "rejected", "last"])
+
+    @patch("src.sender.export_record")
+    def test_flush_reaches_pending_turn_after_a_full_batch_of_rejections(self, export):
+        with self.managed(), patch.object(sender, "BATCH_SIZE", 2):
+            for prompt in ("bad-1", "bad-2", "good"):
+                outbox.queue_turn(self.home, TOKEN, "session", prompt, {}, {})
+            export.side_effect = [ExportRejected(), ExportRejected(), None]
+            self.assertEqual(sender.flush(self.home), 1)
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 2})
+
+    @patch("src.sender.export_record")
     def test_classifier_ticket_overrides_branch_ticket(self, export):
         with self.managed():
             outbox.queue_turn(
@@ -105,12 +126,12 @@ class OutboxTest(unittest.TestCase):
                 {"ticket_id": "ACME-2", "hooks_ran": "false", "classifier_ran": "true"},
             )
             self.assertEqual(sender.flush(self.home), 1)
-        rows, _ = export.call_args.args
-        state = json.loads(json.loads(rows[0][2])["state"])
+        _, payload, _ = export.call_args.args
+        state = json.loads(json.loads(payload)["state"])
         self.assertEqual(state["tags"], {"ticket_id": "ACME-2", "hooks_ran": "true"})
         self.assertNotIn("classifier_ran", state)
 
-    @patch("src.sender.export")
+    @patch("src.sender.export_record")
     def test_classifier_pr_tags_take_precedence_over_github(self, export):
         github_tags = {
             "pull_request_id": "org/core#7",
@@ -128,7 +149,30 @@ class OutboxTest(unittest.TestCase):
                     }
                     outbox.queue_turn(self.home, TOKEN, "session", str(number), facts, classifier_tags)
                     self.assertEqual(sender.flush(self.home), 1)
-                    rows, _ = export.call_args.args
-                    state = json.loads(json.loads(rows[0][2])["state"])
+                    _, payload, _ = export.call_args.args
+                    state = json.loads(json.loads(payload)["state"])
                     expected = {**github_tags, **classifier_tags} if number == 7 else classifier_tags
                     self.assertEqual(state["tags"], {**expected, "hooks_ran": "true"})
+
+    @patch("src.sender.export_record")
+    def test_transient_github_failure_preserves_pending_lookup_for_retry(self, export):
+        github_tags = {
+            "pull_request_id": "org/core#7",
+            "pull_request_url": "https://github.com/org/core/pull/7",
+            "pull_request_provider": "github",
+        }
+        facts = {"repository": "github.com/org/core", "branch": "feature"}
+        outbox.queue_turn(self.home, TOKEN, "session", "prompt", facts, {})
+        with self.managed(), patch.object(sender, "github_pr_tags", side_effect=[None, github_tags]) as lookup, patch(
+            "src.sender.time.time", return_value=100
+        ) as now:
+            export.side_effect = [ExportUnavailable(retry_after=0), None]
+            self.assertEqual(sender.flush(self.home), 0)
+            now.return_value = 110
+            self.assertEqual(sender.flush(self.home), 1)
+        self.assertEqual(lookup.call_count, 2)
+        _, data, _ = export.call_args.args
+        payload = json.loads(data)
+        self.assertNotIn("pending_github_pr", payload)
+        state = json.loads(payload["state"])
+        self.assertEqual(state["tags"], {**github_tags, "hooks_ran": "true"})
