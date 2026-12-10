@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from . import __main__ as cli_main
 from . import diagnostics, outbox, sender
 from .classifier import VantageHTTPError, refresh_classifier
-from .endpoints import CLASSIFIER_TOKEN_ENV, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV
+from .endpoints import INGEST_ENDPOINT_ENV
 from .otel import ExportRejected, ExportUnavailable
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,9 +46,9 @@ class DiagnosticsTest(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(INGEST_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLAUDE_INGEST_TOKEN", None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
-        os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLASSIFIER_TOKEN", None)
 
     def test_report_error_skips_without_valid_ingest_token(self):
         with patch("src.diagnostics.start_background") as start:
@@ -58,7 +58,7 @@ class DiagnosticsTest(unittest.TestCase):
     def test_report_error_sends_otlp_json_and_throttles_repeats(self):
         opener = MagicMock()
         opener.open.return_value = FakeResponse()
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "src.diagnostics.urllib.request.build_opener", return_value=opener
         ), patch("src.diagnostics.start_background") as start:
             for expected in (True, False):
@@ -100,13 +100,15 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_send_diagnostic_handles_transport_error(self):
         opener = MagicMock()
+        response_body = BytesIO()
         opener.open.side_effect = HTTPError(
-            "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, BytesIO()
+            "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, response_body
         )
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "src.diagnostics.urllib.request.build_opener", return_value=opener
         ):
             self.assertFalse(diagnostics.send_diagnostic(b"{}"))
+        self.assertTrue(response_body.closed)
 
     def test_concurrent_callers_claim_each_interval_once(self):
         callers = 12
@@ -123,20 +125,20 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_unavailable_throttle_skips_delivery(self):
         (self.home / "vantage").touch()
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "src.diagnostics.start_background"
         ) as start:
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
             start.assert_not_called()
 
     def test_worker_launch_failure_is_best_effort(self):
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "src.diagnostics.start_background", side_effect=OSError()
         ):
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
 
     def test_refresh_classifier_reports_http_failure(self):
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN}), patch(
             "src.classifier.get_json", side_effect=VantageHTTPError(503)
         ), patch("src.classifier.report_error") as report:
             refresh_classifier(self.home)
@@ -169,7 +171,7 @@ class DiagnosticsTest(unittest.TestCase):
             try:
                 env = {
                     **os.environ,
-                    INGEST_TOKEN_ENV: TOKEN,
+                    "VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN,
                     INGEST_ENDPOINT_ENV: f"http://127.0.0.1:{server.server_port}/v1/logs",
                 }
                 launcher = (
@@ -203,7 +205,7 @@ class DiagnosticsTest(unittest.TestCase):
         )
         for error, code, counts in failures:
             home = self.home / code
-            with self.subTest(code=code), patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
+            with self.subTest(code=code), patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}):
                 outbox.queue_turn(home, TOKEN, "session", "first-turn", {}, {})
                 with patch("src.sender.export_record", side_effect=error), patch(
                     "src.sender.report_error",

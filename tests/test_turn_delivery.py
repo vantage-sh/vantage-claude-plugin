@@ -13,12 +13,23 @@ from unittest.mock import patch
 
 from src import outbox, sender
 from src.attribution import connect, set_turn_attribution
-from src.endpoints import CLASSIFIER_TOKEN_ENV, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV
+from src.classifier import classifier_state
+from src.endpoints import INGEST_ENDPOINT_ENV
 from src.hooks import hook
 
 TOKEN = "vntg_ti_test.attribution.signature"
 
 class Receiver(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/plugins/classifier":
+            self.send_error(404)
+        elif self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            self.send_error(401)
+        else:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"classifier_markdown": "# Team classifier"}')
+
     def do_POST(self):
         if self.path != "/v1/logs":
             self.send_error(404)
@@ -49,9 +60,10 @@ class TurnDeliveryTest(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(self.receiver.shutdown)
-        os.environ[INGEST_TOKEN_ENV] = TOKEN
+        os.environ["VANTAGE_CLAUDE_INGEST_TOKEN"] = TOKEN
         os.environ[INGEST_ENDPOINT_ENV] = f"http://127.0.0.1:{self.receiver.server_port}/v1/logs"
-        os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
+        os.environ["VANTAGE_CLASSIFIER_ENDPOINT"] = f"http://127.0.0.1:{self.receiver.server_port}/plugins/classifier"
+        os.environ.pop("VANTAGE_CLASSIFIER_TOKEN", None)
         report = patch("src.sender.report_error")
         self.report_error = report.start()
         self.addCleanup(report.stop)
@@ -204,7 +216,12 @@ class TurnDeliveryTest(unittest.TestCase):
         with patch("src.hooks.start_sender"):
             hook(self.home, {**reference, "hook_event_name": "Stop"})
 
-        hook(self.home, {"hook_event_name": "SessionStart", "session_id": "next-session"})
+        with patch.dict(os.environ, {
+            "VANTAGE_CLASSIFIER_TOKEN": "vntg_cr_legacy.local.signature",
+            "VANTAGE_CLAUDE_INGEST_TOKEN": f" {TOKEN} ",
+        }):
+            hook(self.home, {"hook_event_name": "SessionStart", "session_id": "next-session"})
+            self.assertEqual(classifier_state(self.home)["markdown"], "# Team classifier")
         fields, _ = self.receive()
         self.assertEqual(fields["session.id"], reference["session_id"])
         self.assertEqual(fields["prompt.id"], reference["prompt_id"])

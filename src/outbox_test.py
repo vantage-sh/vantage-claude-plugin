@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from . import outbox, sender
-from .endpoints import DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV
+from .endpoints import DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV
 from .otel import ExportRejected, ExportUnavailable
 
 TOKEN = "vntg_ti_test.attribution.signature"
@@ -27,7 +27,7 @@ class OutboxTest(unittest.TestCase):
         self.addCleanup(report.stop)
 
     def managed(self, token=TOKEN):
-        return patch.dict(os.environ, {INGEST_TOKEN_ENV: token})
+        return patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": token})
 
     @patch("src.sender.export_record")
     def test_retries_same_events_after_backoff_and_keeps_other_credentials_separate(self, export):

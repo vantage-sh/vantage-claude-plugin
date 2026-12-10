@@ -5,7 +5,6 @@ from unittest.mock import patch
 from .endpoints import (
     DEFAULT_INGEST_ENDPOINT,
     INGEST_ENDPOINT_ENV,
-    INGEST_TOKEN_ENV,
     ingest_endpoint,
     ingest_token,
 )
@@ -17,7 +16,7 @@ class EndpointTest(unittest.TestCase):
     def test_only_uses_managed_ingest_token(self):
         with patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": f"Authorization=Bearer {TOKEN}"}, clear=True):
             self.assertIsNone(ingest_token())
-            os.environ[INGEST_TOKEN_ENV] = TOKEN
+            os.environ["VANTAGE_CLAUDE_INGEST_TOKEN"] = f" {TOKEN} "
             self.assertEqual(ingest_token(), TOKEN)
 
     def test_managed_endpoints_require_https_or_loopback(self):

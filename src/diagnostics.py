@@ -151,6 +151,9 @@ def send_diagnostic(payload):
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             response.read(256)
             return 200 <= response.status < 300
+    except urllib.error.HTTPError as error:
+        error.close()
+        return False
     except TRANSPORT_ERRORS:
         return False
 

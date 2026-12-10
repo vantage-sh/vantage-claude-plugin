@@ -9,16 +9,9 @@ from .runtime import SetupError
 DEFAULT_INGEST_ENDPOINT = "https://ingest.vantage.sh/v1/logs"
 DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/classifier"
 INGEST_ENDPOINT_ENV = "VANTAGE_CLAUDE_INGEST_ENDPOINT"
-INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
-INGEST_TOKEN_PREFIX = "vntg_ti_"
 CLASSIFIER_ENDPOINT_ENV = "VANTAGE_CLASSIFIER_ENDPOINT"
-CLASSIFIER_TOKEN_ENV = "VANTAGE_CLASSIFIER_TOKEN"
-CLASSIFIER_TOKEN_PREFIX = "vntg_cr_"
 
 SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]{16,2048}", re.ASCII)
-
-def is_valid_token(token, prefix):
-    return isinstance(token, str) and token.startswith(prefix) and SAFE_TOKEN.fullmatch(token) is not None
 
 def resolve_endpoint(variable, default):
     value = os.environ.get(variable, default)
@@ -51,9 +44,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_args, **_kwargs):
         return None
 
+def _configured_token(variable, prefix):
+    token = os.environ.get(variable, "").strip()
+    return token if token.startswith(prefix) and SAFE_TOKEN.fullmatch(token) else None
+
 def ingest_token():
-    token = os.environ.get(INGEST_TOKEN_ENV)
-    return token if is_valid_token(token, INGEST_TOKEN_PREFIX) else None
+    return _configured_token("VANTAGE_CLAUDE_INGEST_TOKEN", "vntg_ti_")
 
 def classifier_token():
-    return os.environ.get(CLASSIFIER_TOKEN_ENV, "").strip()
+    return ingest_token() or _configured_token("VANTAGE_CLASSIFIER_TOKEN", "vntg_cr_")
