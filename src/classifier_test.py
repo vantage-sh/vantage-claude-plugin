@@ -1,5 +1,5 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 from unittest.mock import patch
 
@@ -12,6 +12,7 @@ from .endpoints import (
     DEFAULT_CLASSIFIER_ENDPOINT,
 )
 from .runtime import SetupError
+
 
 def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_failure(tmp_path, monkeypatch):
     monkeypatch.delenv(CLASSIFIER_TOKEN_ENV, raising=False)

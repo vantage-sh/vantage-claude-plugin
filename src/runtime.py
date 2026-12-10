@@ -1,13 +1,13 @@
 """Local files, plugin metadata and worker processes shared by the entry points."""
-from functools import lru_cache
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
+from pathlib import Path
 
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop")
 RECEIPT_LIFETIME_SECONDS = 7 * 24 * 60 * 60

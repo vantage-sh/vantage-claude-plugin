@@ -1,14 +1,14 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
-from pathlib import Path
-from queue import Queue
 import sqlite3
 import subprocess
 import tempfile
-from threading import Thread
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from queue import Queue
+from threading import Thread
 from unittest.mock import patch
 
 from src import outbox, sender

@@ -38,9 +38,9 @@ def resolve_github_prs(connection, rows):
         ):
             state["tags"] = {**github_tags, **classifier_tags}
         payload["state"] = json.dumps(state, separators=(",", ":"), sort_keys=True)
-        data = json.dumps(payload, separators=(",", ":"))
-        rows[index] = (event_id, timestamp, data)
-        updates.append((data, event_id))
+        updated = json.dumps(payload, separators=(",", ":"))
+        rows[index] = (event_id, timestamp, updated)
+        updates.append((updated, event_id))
     if updates:
         with connection:
             connection.executemany("UPDATE events SET payload = ? WHERE event_id = ?", updates)
@@ -78,16 +78,16 @@ def _deliver_pending(connection, credential, token):
                 )
                 return sent, ("ingest_unavailable", error.http_status)
             except ExportRejected as error:
-                status = "rejected"
+                status, stored_payload = "rejected", payload
                 diagnostic = ("ingest_rejected", error.http_status)
             else:
-                status, payload = "sent", None
+                status, stored_payload = "sent", None
                 sent += 1
 
             with connection:
                 connection.execute(
                     "UPDATE events SET status = ?, payload = ? WHERE event_id = ?",
-                    (status, payload, event_id),
+                    (status, stored_payload, event_id),
                 )
                 connection.execute("DELETE FROM retries WHERE credential = ?", (credential,))
             failures = 0

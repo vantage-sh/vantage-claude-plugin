@@ -1,11 +1,11 @@
 import json
 import os
 import re
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from src.attribution import set_turn_attribution
@@ -60,7 +60,7 @@ class ClaudeEntrypointTest(unittest.TestCase):
             for payload in ("", "{", json.dumps(valid)):
                 with self.subTest(event=event, payload=payload):
                     result = subprocess.run([handler["shell"], "-c", handler["command"]], cwd=self.home,
-                                            env=env, text=True, input=payload, capture_output=True)
+                                            env=env, text=True, input=payload, capture_output=True, check=False)
                     self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     @unittest.skipIf(os.name == "nt", "POSIX executable on PATH")
@@ -77,7 +77,7 @@ class ClaudeEntrypointTest(unittest.TestCase):
                 self.assertEqual(summary, {"sent": 0, "pending": 0, "rejected": 0})
         env[INGEST_ENDPOINT_ENV] = "invalid"
         result = subprocess.run(["cli", "status"], env=env, cwd=self.home,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(INGEST_ENDPOINT_ENV, result.stderr)
 
@@ -235,10 +235,10 @@ class ClaudeEntrypointTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
     def test_cli_reports_throttled_diagnostic_when_no_python_is_available(self):
-        from http.server import BaseHTTPRequestHandler, HTTPServer
-        from queue import Queue
         import shutil
         import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from queue import Queue
 
         curl = shutil.which("curl")
         if not curl:

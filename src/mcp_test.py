@@ -1,9 +1,10 @@
-from io import StringIO
 import json
+from io import StringIO
 
 import pytest
 
 from .mcp import mcp
+
 
 def test_rpc_errors_do_not_interrupt_subsequent_requests(tmp_path, monkeypatch, capsys):
     requests = [

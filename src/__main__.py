@@ -4,6 +4,7 @@ import sys
 
 from .runtime import HOOK_EVENTS, LOCAL_ERRORS, SetupError, claude_home
 
+
 def _report_hook_error(home, hook_event):
     if home is not None:
         from .diagnostics import report_error

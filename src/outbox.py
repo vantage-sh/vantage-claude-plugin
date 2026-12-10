@@ -1,10 +1,10 @@
 """Persist completed turns in the local SQLite outbox and report queue status."""
-from contextlib import contextmanager
 import json
 import os
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
 from .endpoints import DEFAULT_INGEST_ENDPOINT, ingest_endpoint, ingest_token
 from .runtime import SetupError, digest, plugin_version, private_dir, start_background

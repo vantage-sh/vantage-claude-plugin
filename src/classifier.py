@@ -5,8 +5,21 @@ import urllib.error
 import urllib.request
 
 from .diagnostics import report_error
-from .endpoints import CLASSIFIER_TOKEN_PREFIX, NoRedirect, classifier_endpoint, classifier_token, is_valid_token
-from .runtime import SetupError, digest, private_dir, read_json, write_json, write_private_text
+from .endpoints import (
+    CLASSIFIER_TOKEN_PREFIX,
+    NoRedirect,
+    classifier_endpoint,
+    classifier_token,
+    is_valid_token,
+)
+from .runtime import (
+    SetupError,
+    digest,
+    private_dir,
+    read_json,
+    write_json,
+    write_private_text,
+)
 
 HTTP_TIMEOUT_SECONDS = 4
 MAX_DOCUMENT_BYTES = 256 * 1024

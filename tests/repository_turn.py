@@ -1,13 +1,13 @@
 """Install the repository marketplace and run one Claude Code turn against loopback fixtures."""
 import argparse
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from queue import Queue
 import shutil
 import subprocess
 import sys
 import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from queue import Queue
 from threading import Thread
 
 TOOL = "mcp__plugin_vantage_vantage_local__set_turn_attribution"
@@ -106,7 +106,7 @@ def check_turn(marketplace, root, server, host_python):
     home.mkdir()
     tools = root / "tools"
     tools.mkdir()
-    for name in "bash sh zsh git env which uname ps pwd id cat sed tr dirname basename sleep".split():
+    for name in ["bash", "sh", "zsh", "git", "env", "which", "uname", "ps", "pwd", "id", "cat", "sed", "tr", "dirname", "basename", "sleep"]:
         (tools / name).symlink_to(shutil.which(name))
     if host_python:
         (tools / "python3").symlink_to(sys.executable)
@@ -155,10 +155,11 @@ if __name__ == "__main__":
     parser.add_argument("--no-host-python", action="store_true", help="Run Claude without Python on PATH")
     args = parser.parse_args()
     marketplace = args.marketplace.resolve()
-    with tempfile.TemporaryDirectory(prefix="repository turn ") as directory:
-        with ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
-            Thread(target=server.serve_forever, daemon=True).start()
-            try:
-                check_turn(marketplace, Path(directory), server, host_python=not args.no_host_python)
-            finally:
-                server.shutdown()
+    with tempfile.TemporaryDirectory(prefix="repository turn ") as directory, ThreadingHTTPServer(
+        ("127.0.0.1", 0), FixtureHandler
+    ) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_turn(marketplace, Path(directory), server, host_python=not args.no_host_python)
+        finally:
+            server.shutdown()

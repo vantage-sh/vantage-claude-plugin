@@ -25,7 +25,16 @@ addopts = "--import-mode=importlib"
 target-version = "py38"
 
 [tool.ruff.lint]
-select = ["E", "F", "W"]
+select = [
+  "E", "F", "W",
+  "UP",
+  "B",
+  "SIM",
+  "I",
+  "C4",
+  "PIE", "PERF", "RET", "BLE", "A", "ISC", "RUF",
+  "PLW",
+]
 ignore = ["E302", "E305", "E501"]
 
 [tool.ruff.lint.per-file-ignores]

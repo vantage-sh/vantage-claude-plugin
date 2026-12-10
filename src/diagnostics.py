@@ -1,4 +1,3 @@
-from contextlib import contextmanager
 import http.client
 import json
 import sqlite3
@@ -6,11 +5,18 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from urllib.parse import urlsplit, urlunsplit
 
 from .endpoints import NoRedirect, ingest_endpoint, ingest_token
 from .otel import encode_otlp_attribute
-from .runtime import HOOK_EVENTS, SetupError, private_dir, plugin_version, start_background
+from .runtime import (
+    HOOK_EVENTS,
+    SetupError,
+    plugin_version,
+    private_dir,
+    start_background,
+)
 
 SERVICE_NAME = "vantage-claude-plugin"
 EVENT_NAME = "plugin.error"

@@ -1,12 +1,12 @@
 import ast
 import json
-from pathlib import Path
 import pkgutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src"

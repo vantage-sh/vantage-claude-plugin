@@ -1,9 +1,9 @@
 """Persist local turn state and validate turn attribution tags."""
-from contextlib import contextmanager
 import json
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 
 from .runtime import RECEIPT_LIFETIME_SECONDS, SetupError, private_dir
 

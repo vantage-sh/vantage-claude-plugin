@@ -1,8 +1,8 @@
-from email.message import Message
-from io import BytesIO
 import json
 import os
 import unittest
+from email.message import Message
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 

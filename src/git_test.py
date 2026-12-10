@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from .git import git_observation, github_pr_tags
 
+
 def test_git_observes_detached_head_and_ignores_git_environment_overrides(tmp_path):
     repository = tmp_path / "repo"
     repository.mkdir()

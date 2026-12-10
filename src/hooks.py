@@ -3,7 +3,12 @@ import json
 from pathlib import Path
 
 from .attribution import REFERENCE, delete_previous_turn, load_turn, record_turn
-from .classifier import classifier_revision, classifier_snapshot_path, classifier_state, refresh_classifier
+from .classifier import (
+    classifier_revision,
+    classifier_snapshot_path,
+    classifier_state,
+    refresh_classifier,
+)
 from .endpoints import ingest_token
 from .git import git_observation
 from .outbox import queue_turn, start_sender

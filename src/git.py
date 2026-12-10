@@ -1,10 +1,10 @@
 """Read Git checkout facts, branch scope, and GitHub PR metadata."""
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from .runtime import digest
@@ -51,9 +51,12 @@ def github_repository(cwd):
         repo = url.path.strip("/")
         if repo.endswith(".git"):
             repo = repo[:-len(".git")]
-        if url.hostname == "github.com" and url.scheme in {"https", "http", "ssh", "git"}:
-            if GITHUB_REPOSITORY.fullmatch(repo):
-                return f"github.com/{repo}"
+        if (
+            url.hostname == "github.com"
+            and url.scheme in {"https", "http", "ssh", "git"}
+            and GITHUB_REPOSITORY.fullmatch(repo)
+        ):
+            return f"github.com/{repo}"
     except ValueError:
         pass
     return ""

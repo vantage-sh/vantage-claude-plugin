@@ -1,19 +1,20 @@
-from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from io import BytesIO
 import json
 import os
-from pathlib import Path
-from queue import Queue
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
+from pathlib import Path
+from queue import Queue
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from . import __main__ as cli_main, diagnostics, outbox, sender
+from . import __main__ as cli_main
+from . import diagnostics, outbox, sender
 from .classifier import VantageHTTPError, refresh_classifier
 from .endpoints import CLASSIFIER_TOKEN_ENV, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV
 from .otel import ExportRejected, ExportUnavailable
@@ -102,9 +103,10 @@ class DiagnosticsTest(unittest.TestCase):
         opener.open.side_effect = HTTPError(
             "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, BytesIO()
         )
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
-            with patch("src.diagnostics.urllib.request.build_opener", return_value=opener):
-                self.assertFalse(diagnostics.send_diagnostic(b"{}"))
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+            "src.diagnostics.urllib.request.build_opener", return_value=opener
+        ):
+            self.assertFalse(diagnostics.send_diagnostic(b"{}"))
 
     def test_concurrent_callers_claim_each_interval_once(self):
         callers = 12
@@ -134,10 +136,10 @@ class DiagnosticsTest(unittest.TestCase):
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
 
     def test_refresh_classifier_reports_http_failure(self):
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
-            with patch("src.classifier.get_json", side_effect=VantageHTTPError(503)):
-                with patch("src.classifier.report_error") as report:
-                    refresh_classifier(self.home)
+        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}), patch(
+            "src.classifier.get_json", side_effect=VantageHTTPError(503)
+        ), patch("src.classifier.report_error") as report:
+            refresh_classifier(self.home)
         report.assert_called_once_with(
             self.home,
             "classifier_fetch_failed",

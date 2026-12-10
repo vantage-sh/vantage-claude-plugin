@@ -2,7 +2,13 @@ import os
 import unittest
 from unittest.mock import patch
 
-from .endpoints import DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV, ingest_endpoint, ingest_token
+from .endpoints import (
+    DEFAULT_INGEST_ENDPOINT,
+    INGEST_ENDPOINT_ENV,
+    INGEST_TOKEN_ENV,
+    ingest_endpoint,
+    ingest_token,
+)
 from .runtime import SetupError
 
 TOKEN = "vntg_ti_test.attribution.signature"
@@ -18,8 +24,9 @@ class EndpointTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(ingest_endpoint(), DEFAULT_INGEST_ENDPOINT)
         for value in ("http://ingest.example.com", "https://", "https://user@ingest.example.com"):
-            with self.subTest(value=value), patch.dict(os.environ, {INGEST_ENDPOINT_ENV: value}):
-                with self.assertRaisesRegex(SetupError, INGEST_ENDPOINT_ENV):
-                    ingest_endpoint()
+            with self.subTest(value=value), patch.dict(os.environ, {INGEST_ENDPOINT_ENV: value}), self.assertRaisesRegex(
+                SetupError, INGEST_ENDPOINT_ENV
+            ):
+                ingest_endpoint()
         with patch.dict(os.environ, {INGEST_ENDPOINT_ENV: "http://127.0.0.1:9876"}):
             self.assertEqual(ingest_endpoint(), "http://127.0.0.1:9876/v1/logs")
