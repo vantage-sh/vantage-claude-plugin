@@ -22,13 +22,12 @@ Install with `/plugin install vantage --marketplace vantage-sh/vantage-claude-pl
     "OTEL_LOG_TOOL_CONTENT": "0",
     "OTEL_LOG_RAW_API_BODIES": "0",
     "OTEL_LOG_ASSISTANT_RESPONSES": "0",
-    "VANTAGE_CLAUDE_INGEST_TOKEN": "<CLAUDE_INGEST_TOKEN>",
-    "VANTAGE_CLASSIFIER_TOKEN": "<CLASSIFIER_READ_TOKEN>"
+    "VANTAGE_CLAUDE_INGEST_TOKEN": "<CLAUDE_INGEST_TOKEN>"
   }
 }
 ```
 
-`VANTAGE_CLASSIFIER_TOKEN` is optional. The plugin adds classifier tags when the organization's rules are available. Git context still gets recorded when the classifier is unavailable. Claude Code removes `OTEL_*` exporter variables from hook subprocesses, so the sender gets its credentials from `VANTAGE_CLAUDE_INGEST_TOKEN`. Managed settings supply both tokens and the native exporter configuration.
+Claude Code removes `OTEL_*` exporter variables from hook subprocesses, so the plugin gets its credential from `VANTAGE_CLAUDE_INGEST_TOKEN` for both attribution uploads and fetching the organization's classifier rules. Git context still gets recorded when the classifier is unavailable.
 
 For staging, set both `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `VANTAGE_CLAUDE_INGEST_ENDPOINT` to `https://ingest-staging.vantage.sh/v1/logs`, and set `VANTAGE_CLASSIFIER_ENDPOINT` to `https://api.staging.vantage.sh/plugins/classifier`. Use staging credentials. To move to production, restore the native logs endpoint and production credentials and remove the two Vantage endpoint overrides. The sender keeps pending records scoped to the credential and destination that queued them.
 

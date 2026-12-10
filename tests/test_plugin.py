@@ -19,6 +19,7 @@ from configuration import (
     DEFAULT_CLASSIFIER_ENDPOINT,
     DEFAULT_INGEST_ENDPOINT,
     INGEST_ENDPOINT_ENV,
+    INGEST_TOKEN_ENV,
     SetupError,
     VantageHTTPError,
     classifier_state,
@@ -28,6 +29,7 @@ from configuration import (
 
 
 CLASSIFIER_TOKEN = "vntg_cr_example.test.signature"
+INGEST_TOKEN = "vntg_ti_example.test.signature"
 
 
 class PluginTest(unittest.TestCase):
@@ -35,7 +37,13 @@ class PluginTest(unittest.TestCase):
         isolated_env = patch.dict(os.environ)
         isolated_env.start()
         self.addCleanup(isolated_env.stop)
-        for key in (CLASSIFIER_TOKEN_ENV, CLASSIFIER_ENDPOINT_ENV, INGEST_ENDPOINT_ENV, "VANTAGE_MCP_UNAVAILABLE"):
+        for key in (
+            CLASSIFIER_TOKEN_ENV,
+            INGEST_TOKEN_ENV,
+            CLASSIFIER_ENDPOINT_ENV,
+            INGEST_ENDPOINT_ENV,
+            "VANTAGE_MCP_UNAVAILABLE",
+        ):
             os.environ.pop(key, None)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -54,6 +62,13 @@ class PluginTest(unittest.TestCase):
                     ingest_endpoint()
         with patch.dict(os.environ, {INGEST_ENDPOINT_ENV: "http://127.0.0.1:9876"}):
             self.assertEqual(ingest_endpoint(), "http://127.0.0.1:9876/v1/logs")
+
+    @patch("configuration.get_json", return_value={"classifier_markdown": "# Ingest classifier"})
+    def test_classifier_uses_ingest_token_and_prefers_it_over_classifier_token(self, fetch):
+        with patch.dict(os.environ, {INGEST_TOKEN_ENV: INGEST_TOKEN, CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+            refresh_classifier(self.home)
+            fetch.assert_called_once_with(DEFAULT_CLASSIFIER_ENDPOINT, INGEST_TOKEN)
+            self.assertEqual(classifier_state(self.home)["markdown"], "# Ingest classifier")
 
     @patch("configuration.get_json", return_value={"classifier_markdown": "# Classifier"})
     def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_failure(self, fetch):

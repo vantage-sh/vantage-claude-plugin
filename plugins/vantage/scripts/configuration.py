@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 DEFAULT_INGEST_ENDPOINT = "https://ingest.vantage.sh/v1/logs"
 DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/classifier"
 INGEST_ENDPOINT_ENV = "VANTAGE_CLAUDE_INGEST_ENDPOINT"
+INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
 CLASSIFIER_ENDPOINT_ENV = "VANTAGE_CLASSIFIER_ENDPOINT"
 CLASSIFIER_TOKEN_ENV = "VANTAGE_CLASSIFIER_TOKEN"
 MAX_DOCUMENT_BYTES = 256 * 1024
@@ -155,7 +156,14 @@ def get_json(url, token):
     return result
 
 
+def classifier_token_ok(token):
+    return token_ok(token, "vntg_ti_") or token_ok(token, "vntg_cr_")
+
+
 def classifier_token():
+    ingest = os.environ.get(INGEST_TOKEN_ENV, "").strip()
+    if token_ok(ingest, "vntg_ti_"):
+        return ingest
     return os.environ.get(CLASSIFIER_TOKEN_ENV, "").strip()
 
 
@@ -165,7 +173,7 @@ def classifier_identity(token, destination):
 
 def classifier_state(home):
     token = classifier_token()
-    if token_ok(token, "vntg_cr_"):
+    if classifier_token_ok(token):
         try:
             cache = read_json(home / "vantage" / "classifier.json")
             markdown = cache.get("markdown")
@@ -181,7 +189,7 @@ def classifier_state(home):
 
 def refresh_classifier(home):
     token = classifier_token()
-    if not token_ok(token, "vntg_cr_"):
+    if not classifier_token_ok(token):
         return
     cache = private_dir(home) / "classifier.json"
     try:
