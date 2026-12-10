@@ -12,6 +12,7 @@ import uuid
 from background import start_background
 from configuration import (
     DEFAULT_INGEST_ENDPOINT,
+    INGEST_TOKEN_ENV,
     NoRedirect,
     SetupError,
     digest,
@@ -24,7 +25,6 @@ from diagnostics import report_error
 from github import github_pr_tags
 
 
-INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
 MANIFEST = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
 VERSION = read_json(MANIFEST).get("version", "unknown")
 EVENT_NAME = "vantage.turn_attribution"

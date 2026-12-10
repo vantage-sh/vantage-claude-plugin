@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from background import start_background
 from configuration import (
+    INGEST_TOKEN_ENV,
     NoRedirect,
     SetupError,
     ingest_endpoint,
@@ -21,7 +22,6 @@ from configuration import (
 )
 
 
-INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
 MANIFEST = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
 VERSION = read_json(MANIFEST).get("version", "")
 SERVICE_NAME = "vantage-claude-plugin"
