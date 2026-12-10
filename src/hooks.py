@@ -1,5 +1,7 @@
 """Handle Claude Code hook events and orchestrate turn attribution."""
 import json
+import os
+import sys
 from pathlib import Path
 
 from .attribution import REFERENCE, delete_previous_turn, load_turn, record_turn
@@ -9,9 +11,30 @@ from .classifier import (
     classifier_state,
     refresh_classifier,
 )
-from .endpoints import ingest_token
+from .diagnostics import os_type, report_error
+from .endpoints import (
+    CLASSIFIER_TOKEN_PREFIX,
+    classifier_token,
+    ingest_token,
+    is_valid_token,
+)
 from .git import git_observation
 from .outbox import queue_turn, start_sender
+
+GIT_BASH_PATH_ENV = "CLAUDE_CODE_GIT_BASH_PATH"
+
+def check_mcp_launcher(home):
+    """Report Windows setups where .mcp.json's ${CLAUDE_CODE_GIT_BASH_PATH:-bash} cannot start the MCP server.
+
+    A bare `bash` on Windows resolves to the WSL launcher, so without the variable turns are never
+    classified while hooks keep working. Only classifier deployments use the MCP server.
+    """
+    if os_type() != "windows" or not is_valid_token(classifier_token(), CLASSIFIER_TOKEN_PREFIX):
+        return
+    configured = os.environ.get(GIT_BASH_PATH_ENV, "")
+    if configured and (sys.platform != "win32" or Path(configured).is_file()):
+        return
+    report_error(home, "mcp_launcher_unavailable", "configuration", hook="SessionStart", severity="warn")
 
 TAGGING_SCOPE = (
     "Vantage attribution may only read the configured classifier and set tags for this turn. "
@@ -44,6 +67,7 @@ def hook(home, payload):
     event = payload.get("hook_event_name")
     if event == "SessionStart":
         start_sender(home)
+        check_mcp_launcher(home)
         refresh_classifier(home)
         return None
     session_id = payload.get("session_id")
