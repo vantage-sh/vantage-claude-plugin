@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, urlunsplit
 from .runtime import SetupError
 
 DEFAULT_INGEST_ENDPOINT = "https://ingest.vantage.sh/v1/logs"
-DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/realtime_ai_classifier"
+DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/classifier"
 INGEST_ENDPOINT_ENV = "VANTAGE_CLAUDE_INGEST_ENDPOINT"
 INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
 INGEST_TOKEN_PREFIX = "vntg_ti_"

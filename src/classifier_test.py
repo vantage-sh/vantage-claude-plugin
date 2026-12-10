@@ -23,7 +23,7 @@ def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_fail
         fetch.assert_not_called()
         assert classifier_state(tmp_path) is None
 
-        staging = "https://api.staging.vantage.sh/plugins/realtime_ai_classifier"
+        staging = "https://api.staging.vantage.sh/plugins/classifier"
         token = "vntg_cr_example.test.signature"
         monkeypatch.setenv(CLASSIFIER_TOKEN_ENV, token)
         monkeypatch.setenv(CLASSIFIER_ENDPOINT_ENV, staging)
@@ -38,7 +38,7 @@ def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_fail
         assert classifier_state(tmp_path) is None
 
 def test_concurrent_endpoints_keep_separate_classifier_caches(tmp_path, monkeypatch):
-    staging = "https://api.staging.vantage.sh/plugins/realtime_ai_classifier"
+    staging = "https://api.staging.vantage.sh/plugins/classifier"
     token = "vntg_cr_example.test.signature"
     monkeypatch.setenv(CLASSIFIER_TOKEN_ENV, token)
 
