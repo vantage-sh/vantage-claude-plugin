@@ -1,12 +1,15 @@
 import ast
-from pathlib import Path
+import json
 import pkgutil
+import subprocess
 import sys
 import sysconfig
+import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "plugins" / "vantage" / "scripts"
+PACKAGE = ROOT / "src"
 
 def stdlib_modules():
     if hasattr(sys, "stdlib_module_names"):
@@ -42,12 +45,59 @@ def imported_top_level_modules(path):
 
 class RuntimeDependenciesTest(unittest.TestCase):
     def test_runtime_scripts_only_import_standard_library_and_local_modules(self):
-        script_files = sorted(SCRIPTS.glob("*.py"))
-        self.assertTrue(script_files)
-        allowed = stdlib_modules() | {path.stem for path in script_files}
-        for path in script_files:
+        runtime_files = [path for path in sorted(PACKAGE.glob("*.py")) if not path.name.endswith("_test.py")]
+        self.assertTrue(runtime_files)
+        allowed = stdlib_modules() | {"src"} | {path.stem for path in runtime_files}
+        for path in runtime_files:
             disallowed = imported_top_level_modules(path) - allowed
             self.assertEqual(disallowed, set(), f"{path.name} imports non-stdlib modules: {sorted(disallowed)}")
+
+    def test_mcp_boundary_loads_only_mcp_attribution_and_runtime(self):
+        script = (
+            "import io, json, pathlib, sys; "
+            f"sys.path.insert(0, {str(ROOT)!r}); "
+            "from src import __main__ as cli; "
+            "home = pathlib.Path(sys.argv[1]); "
+            "from src.attribution import record_turn; "
+            "record_turn(home, 's', 'p', 'scope', {}, 'rev'); "
+            "reqs = ["
+            "  {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'},"
+            "  {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'set_turn_attribution', 'arguments': {'session_id': 's', 'prompt_id': 'p', 'tags': {'purpose': 'dev'}}}},"
+            "]; "
+            "sys.stdin = io.StringIO('\\n'.join(json.dumps(r) for r in reqs)); "
+            "sys.argv = ['cli', 'mcp']; "
+            "import os; os.environ['CLAUDE_CONFIG_DIR'] = str(home); "
+            "cli.main(); "
+            "loaded = sorted(m for m in sys.modules if m == 'src' or m.startswith('src.')); "
+            "print('LOADED:' + json.dumps(loaded))"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", script, tmp],
+                capture_output=True, text=True, check=True,
+            )
+        lines = result.stdout.splitlines()
+        loaded = json.loads(lines[-1].split("LOADED:", 1)[1])
+        self.assertEqual(loaded, ["src", "src.__main__", "src.attribution", "src.mcp", "src.runtime"])
+
+    def test_outbox_boundary_does_not_import_sender_or_otel(self):
+        script = (
+            "import json, pathlib, sys; "
+            f"sys.path.insert(0, {str(ROOT)!r}); "
+            "from src.outbox import queue_status, queue_turn; "
+            "home = pathlib.Path(sys.argv[1]); "
+            "queue_turn(home, 'vntg_ti_fixture.local.signature', 's', 'p', {}, {}); "
+            "assert queue_status(home) == {'pending': 1, 'rejected': 0}; "
+            "loaded = sorted(m for m in sys.modules if m == 'src' or m.startswith('src.')); "
+            "print(json.dumps(loaded))"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", script, tmp],
+                capture_output=True, text=True, check=True,
+            )
+        loaded = json.loads(result.stdout.strip())
+        self.assertEqual(loaded, ["src", "src.endpoints", "src.outbox", "src.runtime"])
 
 if __name__ == "__main__":
     unittest.main()

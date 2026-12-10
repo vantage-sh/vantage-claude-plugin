@@ -1,13 +1,11 @@
-import argparse
 import json
-import sqlite3
 import sys
 
-from attribution import hook, set_turn_attribution
-from attribution_sender import flush, queue_status
-from configuration import SetupError, claude_home, classifier_state, ingest_endpoint, ingest_token
-from diagnostics import report_error
+from .attribution import set_turn_attribution
+from .runtime import LOCAL_ERRORS, SetupError, plugin_version
 
+SERVER_NAME = "vantage_local"
+SUPPORTED_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
 TOOL = {
     "name": "set_turn_attribution",
@@ -29,17 +27,14 @@ TOOL = {
         "additionalProperties": False,
     },
 }
-LOCAL_ERRORS = (SetupError, OSError, UnicodeError, sqlite3.Error)
-
 
 def mcp_result(home, method, params):
     if method == "initialize":
         requested = params.get("protocolVersion")
-        supported = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
         return {
-            "protocolVersion": requested if requested in supported else supported[-1],
+            "protocolVersion": requested if requested in SUPPORTED_PROTOCOL_VERSIONS else SUPPORTED_PROTOCOL_VERSIONS[-1],
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "vantage_local", "version": "0.1.0"},
+            "serverInfo": {"name": SERVER_NAME, "version": plugin_version()},
         }
     if method == "ping":
         return {}
@@ -58,7 +53,6 @@ def mcp_result(home, method, params):
         message = str(error) if isinstance(error, SetupError) else "Local Vantage state is unavailable."
         return {"content": [{"type": "text", "text": message}], "isError": True}
     return {"content": [{"type": "text", "text": "Turn attribution saved locally."}]}
-
 
 def mcp(home):
     for line in sys.stdin:
@@ -81,48 +75,3 @@ def mcp(home):
                 else:
                     reply["result"] = result
         print(json.dumps({"jsonrpc": "2.0", **reply}), flush=True)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Connect Claude Code to Vantage.")
-    parser.add_argument(
-        "action",
-        choices=["status", "flush-attribution", "hook", "mcp"],
-    )
-    action = parser.parse_args().action
-    home = claude_home()
-    hook_event = None
-    try:
-        if action == "hook":
-            payload = json.load(sys.stdin)
-            if isinstance(payload, dict) and isinstance(payload.get("hook_event_name"), str):
-                hook_event = payload["hook_event_name"]
-            result = hook(home, payload)
-            if result:
-                print(json.dumps(result))
-        elif action == "mcp":
-            mcp(home)
-        elif action == "flush-attribution":
-            sent = 0
-            while count := flush(home):
-                sent += count
-            print(json.dumps({"sent": sent, **queue_status(home)}, indent=2))
-        elif action == "status":
-            print(json.dumps({
-                "classifier": "managed" if classifier_state(home) else "unavailable",
-                "classifier_reporting": "export" if ingest_token() else "local",
-                "ingest_endpoint": ingest_endpoint(),
-                "attribution_queue": queue_status(home),
-            }, indent=2))
-    except (ValueError, *LOCAL_ERRORS) as error:
-        if action == "hook":
-            report_error(home, "local_state_error", "attribution", hook=hook_event)
-            return 0
-        message = str(error) if isinstance(error, SetupError) else "Local Vantage state is unavailable."
-        print(message, file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
