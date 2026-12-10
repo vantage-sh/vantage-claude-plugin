@@ -15,9 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 DEFAULT_INGEST_ENDPOINT = "https://ingest.vantage.sh/v1/logs"
 DEFAULT_CLASSIFIER_ENDPOINT = "https://api.vantage.sh/plugins/classifier"
 INGEST_ENDPOINT_ENV = "VANTAGE_CLAUDE_INGEST_ENDPOINT"
-INGEST_TOKEN_ENV = "VANTAGE_CLAUDE_INGEST_TOKEN"
 CLASSIFIER_ENDPOINT_ENV = "VANTAGE_CLASSIFIER_ENDPOINT"
-CLASSIFIER_TOKEN_ENV = "VANTAGE_CLASSIFIER_TOKEN"
 MAX_DOCUMENT_BYTES = 256 * 1024
 SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]{16,2048}", re.ASCII)
 
@@ -152,17 +150,17 @@ def get_json(url, token):
     return result
 
 
-def configured_token(variable, prefix):
+def _configured_token(variable, prefix):
     token = os.environ.get(variable, "").strip()
     return token if token.startswith(prefix) and SAFE_TOKEN.fullmatch(token) else None
 
 
 def ingest_token():
-    return configured_token(INGEST_TOKEN_ENV, "vntg_ti_")
+    return _configured_token("VANTAGE_CLAUDE_INGEST_TOKEN", "vntg_ti_")
 
 
-def classifier_token():
-    return ingest_token() or configured_token(CLASSIFIER_TOKEN_ENV, "vntg_cr_")
+def _classifier_token():
+    return ingest_token() or _configured_token("VANTAGE_CLASSIFIER_TOKEN", "vntg_cr_")
 
 
 def classifier_identity(token, destination):
@@ -170,7 +168,7 @@ def classifier_identity(token, destination):
 
 
 def classifier_state(home):
-    token = classifier_token()
+    token = _classifier_token()
     if token:
         try:
             cache = read_json(home / "vantage" / "classifier.json")
@@ -186,7 +184,7 @@ def classifier_state(home):
 
 
 def refresh_classifier(home):
-    token = classifier_token()
+    token = _classifier_token()
     if not token:
         return
     cache = private_dir(home) / "classifier.json"

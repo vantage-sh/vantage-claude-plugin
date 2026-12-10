@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 import attribution_sender as sender
 from attribution import hook
 from configuration import (
-    CLASSIFIER_TOKEN_ENV,
     INGEST_ENDPOINT_ENV,
-    INGEST_TOKEN_ENV,
     VantageHTTPError,
     refresh_classifier,
 )
@@ -52,9 +51,9 @@ class DiagnosticsTest(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(INGEST_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLAUDE_INGEST_TOKEN", None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
-        os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLASSIFIER_TOKEN", None)
         os.environ.pop("VANTAGE_MCP_UNAVAILABLE", None)
 
     def test_diagnostics_endpoint_derives_from_ingest_endpoint(self):
@@ -73,7 +72,7 @@ class DiagnosticsTest(unittest.TestCase):
     def test_report_error_sends_otlp_json_and_throttles_repeats(self):
         opener = MagicMock()
         opener.open.return_value = FakeResponse()
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "diagnostics.urllib.request.build_opener", return_value=opener
         ), patch("diagnostics.start_background") as start:
             for expected in (True, False):
@@ -115,12 +114,14 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_send_diagnostic_handles_transport_error(self):
         opener = MagicMock()
+        response_body = BytesIO(b"unavailable")
         opener.open.side_effect = HTTPError(
-            "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, None
+            "https://ingest.vantage.sh/v1/diagnostics/logs", 503, "Service Unavailable", {}, response_body
         )
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}):
             with patch("diagnostics.urllib.request.build_opener", return_value=opener):
                 self.assertFalse(diagnostics.send_diagnostic(b"{}"))
+        self.assertTrue(response_body.closed)
 
     def test_concurrent_callers_claim_each_interval_once(self):
         callers = 12
@@ -137,20 +138,20 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_unavailable_throttle_skips_delivery(self):
         (self.home / "vantage").touch()
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "diagnostics.start_background"
         ) as start:
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
             start.assert_not_called()
 
     def test_worker_launch_failure_is_best_effort(self):
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}), patch(
+        with patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}), patch(
             "diagnostics.start_background", side_effect=OSError()
         ):
             self.assertFalse(diagnostics.report_error(self.home, "local_state_error", "attribution"))
 
     def test_refresh_classifier_reports_http_failure(self):
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN}):
             with patch("configuration.get_json", side_effect=VantageHTTPError(503)):
                 with patch("diagnostics.report_error") as report:
                     refresh_classifier(self.home)
@@ -191,7 +192,7 @@ class DiagnosticsTest(unittest.TestCase):
         )
         for error, code, counts in failures:
             home = self.home / code
-            with self.subTest(code=code), patch.dict(os.environ, {INGEST_TOKEN_ENV: TOKEN}):
+            with self.subTest(code=code), patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": TOKEN}):
                 sender.queue_turn(home, TOKEN, "session", "first-turn", {}, {})
                 with patch("attribution_sender.export", side_effect=error), patch(
                     "attribution_sender.report_error",

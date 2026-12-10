@@ -17,7 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import attribution_sender as sender
 from attribution import connect, hook, set_turn_attribution
-from configuration import CLASSIFIER_TOKEN_ENV, DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, INGEST_TOKEN_ENV, write_json
+from configuration import DEFAULT_INGEST_ENDPOINT, INGEST_ENDPOINT_ENV, write_json
 
 
 TOKEN = "vntg_ti_test.attribution.signature"
@@ -32,24 +32,28 @@ class SenderTest(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(INGEST_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLAUDE_INGEST_TOKEN", None)
         os.environ.pop(INGEST_ENDPOINT_ENV, None)
-        os.environ.pop(CLASSIFIER_TOKEN_ENV, None)
+        os.environ.pop("VANTAGE_CLASSIFIER_TOKEN", None)
         report = patch("attribution_sender.report_error")
         self.report_error = report.start()
         self.addCleanup(report.stop)
 
     def managed(self, token=TOKEN):
-        return patch.dict(os.environ, {INGEST_TOKEN_ENV: token})
+        return patch.dict(os.environ, {"VANTAGE_CLAUDE_INGEST_TOKEN": token})
 
-    def test_only_uses_managed_ingest_token(self):
+    @patch("attribution_sender.export")
+    def test_flush_uses_only_the_managed_ingest_token(self, export):
         write_json(self.home / "settings.json", {"env": {
             "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": DEFAULT_INGEST_ENDPOINT,
             "OTEL_EXPORTER_OTLP_LOGS_HEADERS": f"Authorization=Bearer {TOKEN}",
         }})
-        self.assertIsNone(sender.ingest_token())
-        with self.managed(f" {OTHER_TOKEN} "):
-            self.assertEqual(sender.ingest_token(), OTHER_TOKEN)
+        sender.queue_turn(self.home, TOKEN, "session", "prompt", {}, {})
+        self.assertEqual(sender.flush(self.home), 0)
+        export.assert_not_called()
+        with self.managed(f" {TOKEN} "):
+            self.assertEqual(sender.flush(self.home), 1)
+        self.assertEqual(export.call_args.args[1], TOKEN)
 
     @patch("attribution.start_sender")
     @patch("attribution.classifier_state", return_value={"credential": "managed", "markdown": "# Classifier"})

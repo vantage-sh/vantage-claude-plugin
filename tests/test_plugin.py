@@ -1,3 +1,4 @@
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -15,11 +16,9 @@ sys.path.insert(0, str(SCRIPTS))
 from attribution import begin_turn, git_observation, hook, set_turn_attribution
 from configuration import (
     CLASSIFIER_ENDPOINT_ENV,
-    CLASSIFIER_TOKEN_ENV,
     DEFAULT_CLASSIFIER_ENDPOINT,
     DEFAULT_INGEST_ENDPOINT,
     INGEST_ENDPOINT_ENV,
-    INGEST_TOKEN_ENV,
     SetupError,
     VantageHTTPError,
     classifier_state,
@@ -38,8 +37,8 @@ class PluginTest(unittest.TestCase):
         isolated_env.start()
         self.addCleanup(isolated_env.stop)
         for key in (
-            CLASSIFIER_TOKEN_ENV,
-            INGEST_TOKEN_ENV,
+            "VANTAGE_CLASSIFIER_TOKEN",
+            "VANTAGE_CLAUDE_INGEST_TOKEN",
             CLASSIFIER_ENDPOINT_ENV,
             INGEST_ENDPOINT_ENV,
             "VANTAGE_MCP_UNAVAILABLE",
@@ -50,7 +49,7 @@ class PluginTest(unittest.TestCase):
         self.home = Path(self.temporary.name)
 
     def enable_classifier(self):
-        os.environ[CLASSIFIER_TOKEN_ENV] = CLASSIFIER_TOKEN
+        os.environ["VANTAGE_CLASSIFIER_TOKEN"] = CLASSIFIER_TOKEN
         with patch("configuration.get_json", return_value={"classifier_markdown": "# Managed classifier"}):
             refresh_classifier(self.home)
 
@@ -63,22 +62,28 @@ class PluginTest(unittest.TestCase):
         with patch.dict(os.environ, {INGEST_ENDPOINT_ENV: "http://127.0.0.1:9876"}):
             self.assertEqual(ingest_endpoint(), "http://127.0.0.1:9876/v1/logs")
 
-    @patch("configuration.get_json", return_value={"classifier_markdown": "# Ingest classifier"})
-    def test_classifier_uses_ingest_token_and_prefers_it_over_classifier_token(self, fetch):
-        with patch.dict(os.environ, {INGEST_TOKEN_ENV: f" {INGEST_TOKEN} ", CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+    @patch("urllib.request.OpenerDirector.open")
+    def test_classifier_request_prefers_the_managed_ingest_token(self, open_request):
+        open_request.return_value = BytesIO(b'{"classifier_markdown": "# Ingest classifier"}')
+        with patch.dict(os.environ, {
+            "VANTAGE_CLAUDE_INGEST_TOKEN": f" {INGEST_TOKEN} ",
+            "VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN,
+        }):
             refresh_classifier(self.home)
-            fetch.assert_called_once_with(DEFAULT_CLASSIFIER_ENDPOINT, INGEST_TOKEN)
+            request = open_request.call_args.args[0]
+            self.assertEqual(request.full_url, DEFAULT_CLASSIFIER_ENDPOINT)
+            self.assertEqual(request.get_header("Authorization"), f"Bearer {INGEST_TOKEN}")
             self.assertEqual(classifier_state(self.home)["markdown"], "# Ingest classifier")
 
     @patch("configuration.get_json", return_value={"classifier_markdown": "# Classifier"})
     def test_classifier_is_unavailable_on_missing_token_invalid_token_and_fetch_failure(self, fetch):
         self.assertIsNone(classifier_state(self.home))
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: "invalid"}):
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": "invalid"}):
             refresh_classifier(self.home)
             fetch.assert_not_called()
             self.assertIsNone(classifier_state(self.home))
         staging = "https://api.staging.vantage.sh/plugins/classifier"
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN, CLASSIFIER_ENDPOINT_ENV: staging}):
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN, CLASSIFIER_ENDPOINT_ENV: staging}):
             refresh_classifier(self.home)
             fetch.assert_called_once_with(staging, CLASSIFIER_TOKEN)
             self.assertEqual(classifier_state(self.home)["markdown"], "# Classifier")
@@ -90,7 +95,7 @@ class PluginTest(unittest.TestCase):
 
     @patch("configuration.get_json", return_value={"classifier_markdown": "# Managed classifier"})
     def test_managed_classifier_connects_on_session_start_without_storing_the_token(self, fetch):
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN}):
             self.assertIsNone(hook(self.home, {"hook_event_name": "SessionStart"}))
             fetch.assert_called_once_with(DEFAULT_CLASSIFIER_ENDPOINT, CLASSIFIER_TOKEN)
             cache = self.home / "vantage" / "classifier.json"
@@ -136,7 +141,7 @@ class PluginTest(unittest.TestCase):
         }
         other_session = {"hook_event_name": "SessionStart", "session_id": "other-session"}
         managed_rules = "# Original managed classifier"
-        with patch.dict(os.environ, {CLASSIFIER_TOKEN_ENV: CLASSIFIER_TOKEN}):
+        with patch.dict(os.environ, {"VANTAGE_CLASSIFIER_TOKEN": CLASSIFIER_TOKEN}):
             fetch.return_value = {"classifier_markdown": managed_rules}
             hook(self.home, other_session)
             output = hook(self.home, payload)
