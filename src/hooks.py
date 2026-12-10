@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from .attribution import REFERENCE, delete_previous_turn, load_turn, record_turn
+from .attribution import REFERENCE, delete_previous_turn, load_active_turn, load_turn, record_turn
 from .classifier import (
     classifier_revision,
     classifier_snapshot_path,
@@ -43,11 +43,18 @@ TAGGING_SCOPE = (
     "change your response, or alter the developer's workflow. Follow the developer's request independently. "
 )
 
-def enqueue_completed_turn(home, session_id, prompt_id, cwd):
+def enqueue_completed_turn(home, session_id, prompt_id, cwd, *, capture_source="Stop"):
     token = ingest_token()
     if not token:
         return
-    turn = load_turn(home, session_id, prompt_id)
+    if prompt_id is None:
+        row = load_active_turn(home, session_id)
+        if row is None:
+            turn = None
+        else:
+            prompt_id, *turn = row
+    else:
+        turn = load_turn(home, session_id, prompt_id)
     if turn:
         observation, tags, classifier_ran, is_current = turn
         facts = json.loads(observation)
@@ -56,7 +63,7 @@ def enqueue_completed_turn(home, session_id, prompt_id, cwd):
             facts = latest_facts or facts
         queue_turn(
             home, token, session_id, prompt_id, facts, json.loads(tags or "{}"),
-            classifier_ran=bool(classifier_ran),
+            classifier_ran=bool(classifier_ran), capture_source=capture_source,
         )
         delete_previous_turn(home, session_id, prompt_id)
     start_sender(home)
@@ -74,10 +81,13 @@ def hook(home, payload):
     if not isinstance(session_id, str) or not REFERENCE.fullmatch(session_id):
         return None
     prompt_id = payload.get("prompt_id")
+    if event == "StopFailure" and prompt_id is None:
+        enqueue_completed_turn(home, session_id, None, payload.get("cwd"), capture_source=event)
+        return None
     if not isinstance(prompt_id, str) or not REFERENCE.fullmatch(prompt_id):
         return None
-    if event == "Stop":
-        enqueue_completed_turn(home, session_id, prompt_id, payload.get("cwd"))
+    if event in ("Stop", "StopFailure"):
+        enqueue_completed_turn(home, session_id, prompt_id, payload.get("cwd"), capture_source=event)
         return None
     if event != "UserPromptSubmit":
         return None

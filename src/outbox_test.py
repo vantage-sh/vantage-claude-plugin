@@ -176,3 +176,100 @@ class OutboxTest(unittest.TestCase):
         self.assertNotIn("pending_github_pr", payload)
         state = json.loads(payload["state"])
         self.assertEqual(state["tags"], {**github_tags, "hooks_ran": "true"})
+
+    @patch("src.sender.export_record")
+    def test_continued_turn_supersedes_pending_row_and_keeps_identical_retries_idempotent(self, export):
+        with self.managed():
+            outbox.queue_turn(
+                self.home, TOKEN, "session", "prompt",
+                {"branch": "main", "commit": "aaa"}, {"purpose": "research"},
+            )
+            # Identical retry is a no-op even when time advances.
+            outbox.queue_turn(
+                self.home, TOKEN, "session", "prompt",
+                {"branch": "main", "commit": "aaa"}, {"purpose": "research"},
+            )
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+            # Changed snapshot/tags supersedes the pending row in place with revision 1.
+            outbox.queue_turn(
+                self.home, TOKEN, "session", "prompt",
+                {"branch": "feature/VAN-9", "commit": "bbb", "ticket": "VAN-9"},
+                {"purpose": "development"},
+                classifier_ran=True,
+            )
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+            self.assertEqual(sender.flush(self.home), 1)
+            self.assertEqual(sender.flush(self.home), 0)
+        export.assert_called_once()
+        payload = json.loads(export.call_args.args[1])
+        self.assertEqual(payload["revision"], 1)
+        self.assertEqual(payload["event_id"], outbox._turn_event_id("session", "prompt", 1))
+        state = json.loads(payload["state"])
+        self.assertEqual(state["git"][0]["facts"]["branch"], "feature/VAN-9")
+        self.assertEqual(state["git"][0]["facts"]["head"], "bbb")
+        self.assertEqual(state["tags"], {
+            "ticket_id": "VAN-9", "purpose": "development", "hooks_ran": "true", "classifier_ran": "true",
+        })
+
+    @patch("src.sender.export_record")
+    def test_continued_turn_emits_next_revision_after_send_and_deduplicates_repeats(self, export):
+        with self.managed():
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            self.assertEqual(sender.flush(self.home), 1)
+            # Identical retry after send does not emit a new revision.
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 0})
+            # Changed snapshot after send emits revision 2 with a distinct event_id.
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+            self.assertEqual(sender.flush(self.home), 1)
+            self.assertEqual(sender.flush(self.home), 0)
+        self.assertEqual(export.call_count, 2)
+        first = json.loads(export.call_args_list[0].args[1])
+        second = json.loads(export.call_args_list[1].args[1])
+        self.assertEqual((first["revision"], second["revision"]), (1, 2))
+        self.assertNotEqual(first["event_id"], second["event_id"])
+        self.assertEqual(first["prompt.id"], second["prompt.id"])
+        self.assertEqual(json.loads(second["state"])["tags"], {"purpose": "development", "hooks_ran": "true"})
+
+    @patch("src.sender.export_record")
+    def test_continued_turn_emits_next_revision_when_sender_is_active(self, export):
+        with self.managed():
+            outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "aaa"}, {"purpose": "research"})
+            with outbox.sender_lock(self.home) as acquired:
+                self.assertTrue(acquired)
+                outbox.queue_turn(self.home, TOKEN, "session", "prompt", {"commit": "bbb"}, {"purpose": "development"})
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 2, "rejected": 0})
+            self.assertEqual(sender.flush(self.home), 2)
+        revisions = [json.loads(call.args[1])["revision"] for call in export.call_args_list]
+        self.assertEqual(revisions, [1, 2])
+
+    @patch("src.sender.export_record")
+    def test_flush_prunes_expired_rejected_stale_pending_and_sent_rows(self, export):
+        base_ns = 1_000_000_000_000_000_000
+        lifetime_ns = sender.RECEIPT_LIFETIME_SECONDS * 1_000_000_000
+        with self.managed():
+            with patch("src.outbox.time.time_ns", return_value=base_ns):
+                outbox.queue_turn(self.home, TOKEN, "session", "old-sent", {}, {})
+                outbox.queue_turn(self.home, TOKEN, "session", "old-rejected", {}, {})
+                outbox.queue_turn(self.home, TOKEN, "session", "old-pending", {}, {})
+            export.side_effect = [None, ExportRejected(), ExportUnavailable(retry_after=0)]
+            with patch("src.sender.time.time_ns", return_value=base_ns), patch("src.sender.time.time", return_value=100):
+                self.assertEqual(sender.flush(self.home), 1)
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 1})
+
+            recent_ns = base_ns + lifetime_ns - 60 * 1_000_000_000
+            with patch("src.outbox.time.time_ns", return_value=recent_ns):
+                outbox.queue_turn(self.home, TOKEN, "session", "fresh-rejected", {}, {})
+            export.side_effect = [ExportRejected()]
+            # Advance past the lifetime of the old rows while keeping fresh-rejected within lifetime.
+            now_ns = base_ns + lifetime_ns + 1
+            with patch("src.sender.time.time_ns", return_value=now_ns), patch("src.sender.time.time", return_value=1000):
+                self.assertEqual(sender.flush(self.home), 0)
+            self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 1})
+            with outbox.outbox(self.home) as connection:
+                remaining_events = [row[0] for row in connection.execute("SELECT event_id FROM events").fetchall()]
+                remaining_revisions = [row[0] for row in connection.execute("SELECT prompt_id FROM turn_revisions").fetchall()]
+            self.assertEqual(remaining_events, [outbox._turn_event_id("session", "fresh-rejected", 1)])
+            self.assertEqual(remaining_revisions, ["fresh-rejected"])

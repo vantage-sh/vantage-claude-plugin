@@ -35,6 +35,18 @@
           }
         ]
       }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/cli\" StopFailure",
+            "timeout": 8,
+            "shell": "bash"
+          }
+        ]
+      }
     ]
   }
 }

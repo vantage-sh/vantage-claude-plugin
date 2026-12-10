@@ -104,12 +104,11 @@ def flush(home):
         if not acquired:
             return 0
         with outbox(home) as connection:
+            cutoff_ns = time.time_ns() - RECEIPT_LIFETIME_SECONDS * 1_000_000_000
+            with connection:
+                connection.execute("DELETE FROM events WHERE timestamp_ns < ?", (cutoff_ns,))
+                connection.execute("DELETE FROM turn_revisions WHERE updated_ns < ?", (cutoff_ns,))
             sent, diagnostic = _deliver_pending(connection, credential, token)
-            if sent:
-                connection.execute(
-                    "DELETE FROM events WHERE status = 'sent' AND timestamp_ns < ?",
-                    (time.time_ns() - RECEIPT_LIFETIME_SECONDS * 1_000_000_000,),
-                )
 
     if diagnostic is not None:
         report_error(home, diagnostic[0], "attribution_sender", http_status=diagnostic[1])

@@ -9,7 +9,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop")
+HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure")
 RECEIPT_LIFETIME_SECONDS = 7 * 24 * 60 * 60
 
 class SetupError(Exception):

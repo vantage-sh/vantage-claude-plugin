@@ -130,6 +130,15 @@ def load_turn(home, session_id, prompt_id):
             (session_id, prompt_id, session_id, prompt_id),
         ).fetchone()
 
+def load_active_turn(home, session_id):
+    if not (home / "vantage" / "turns.sqlite3").is_file():
+        return None
+    with connect(home) as connection:
+        return connection.execute(
+            "SELECT turn_id, observation, tags, classifier_ran, 1 FROM turns WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+
 def delete_previous_turn(home, session_id, prompt_id):
     with connect(home) as connection:
         connection.execute(

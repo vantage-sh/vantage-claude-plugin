@@ -296,3 +296,90 @@ class TurnDeliveryTest(unittest.TestCase):
         self.assertIs(states[3]["classifier_ran"], True)
         with connect(self.home) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+
+    @patch("src.hooks.start_sender")
+    @patch("src.hooks.classifier_state", return_value={"credential": "managed", "markdown": "# Classifier"})
+    def test_continued_turn_supersedes_pending_and_revises_after_flush(self, _classifier, _wake):
+        reference = {"session_id": "session", "prompt_id": "continued-turn"}
+        hook(self.home, {**reference, "hook_event_name": "UserPromptSubmit", "cwd": str(self.repo)})
+        set_turn_attribution(self.home, "session", "continued-turn", {"purpose": "research"})
+        hook(self.home, {**reference, "hook_event_name": "Stop", "cwd": str(self.repo)})
+        # Another hook tells Claude to continue; branch and tags update before flush.
+        self.git("checkout", "-qb", "feature/VAN-42")
+        self.commit()
+        head_1 = self.git("rev-parse", "HEAD")
+        set_turn_attribution(self.home, "session", "continued-turn", {"purpose": "development"})
+        hook(self.home, {**reference, "hook_event_name": "Stop", "cwd": str(self.repo)})
+        self.assertEqual(outbox.queue_status(self.home), {"pending": 1, "rejected": 0})
+        self.assertEqual(sender.flush(self.home), 1)
+
+        first, _ = self.receive()
+        self.assertEqual(first["revision"], "1")
+        first_state = json.loads(first["state"])
+        self.assertEqual(first_state["git"][0]["facts"]["branch"], "feature/VAN-42")
+        self.assertEqual(first_state["git"][0]["facts"]["head"], head_1)
+        self.assertEqual(first_state["tags"], {
+            "ticket_id": "VAN-42", "purpose": "development", "hooks_ran": "true", "classifier_ran": "true",
+        })
+
+        # Identical Stop after flush is ignored; a new commit emits revision 2.
+        hook(self.home, {**reference, "hook_event_name": "Stop", "cwd": str(self.repo)})
+        self.assertEqual(sender.flush(self.home), 0)
+        self.commit()
+        head_2 = self.git("rev-parse", "HEAD")
+        hook(self.home, {**reference, "hook_event_name": "Stop", "cwd": str(self.repo)})
+        hook(self.home, {**reference, "hook_event_name": "Stop", "cwd": str(self.repo)})
+        self.assertEqual(sender.flush(self.home), 1)
+
+        second, _ = self.receive()
+        self.assertTrue(self.receiver.requests.empty())
+        self.assertEqual(second["revision"], "2")
+        self.assertNotEqual(first["event_id"], second["event_id"])
+        self.assertEqual(second["prompt.id"], "continued-turn")
+        second_state = json.loads(second["state"])
+        self.assertEqual(second_state["git"][0]["facts"]["head"], head_2)
+
+    @patch("src.hooks.start_sender")
+    @patch("src.hooks.classifier_state", return_value={"credential": "managed", "markdown": "# Classifier"})
+    def test_stop_failure_queues_accumulated_attribution(self, _classifier, _wake):
+        hook(self.home, {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "session",
+            "prompt_id": "errored-with-id",
+            "cwd": str(self.repo),
+        })
+        set_turn_attribution(self.home, "session", "errored-with-id", {"purpose": "debugging"})
+        hook(self.home, {
+            "hook_event_name": "StopFailure",
+            "session_id": "session",
+            "prompt_id": "errored-with-id",
+            "cwd": str(self.repo),
+            "error": "rate_limit",
+        })
+        hook(self.home, {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "session-no-prompt-id",
+            "prompt_id": "errored-active",
+            "cwd": str(self.repo),
+        })
+        set_turn_attribution(self.home, "session-no-prompt-id", "errored-active", {"purpose": "research"})
+        hook(self.home, {
+            "hook_event_name": "StopFailure",
+            "session_id": "session-no-prompt-id",
+            "cwd": str(self.repo),
+            "error": "api_error",
+        })
+        self.assertEqual(sender.flush(self.home), 2)
+
+        first, _ = self.receive()
+        second, _ = self.receive()
+        self.assertEqual(first["prompt.id"], "errored-with-id")
+        self.assertEqual(first["vantage.capture.source"], "StopFailure")
+        self.assertEqual(json.loads(first["state"])["tags"], {
+            "purpose": "debugging", "hooks_ran": "true", "classifier_ran": "true",
+        })
+        self.assertEqual(second["prompt.id"], "errored-active")
+        self.assertEqual(second["vantage.capture.source"], "StopFailure")
+        self.assertEqual(json.loads(second["state"])["tags"], {
+            "purpose": "research", "hooks_ran": "true", "classifier_ran": "true",
+        })

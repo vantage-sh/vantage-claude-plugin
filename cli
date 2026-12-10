@@ -100,7 +100,7 @@ report_missing_python() {
 
     hook_attr=""
     case "$1" in
-        SessionStart|UserPromptSubmit|Stop)
+        SessionStart|UserPromptSubmit|Stop|StopFailure)
             hook_attr=",{\"key\":\"vantage.hook\",\"value\":{\"stringValue\":\"$1\"}}"
             ;;
     esac
@@ -117,7 +117,7 @@ report_missing_python() {
 exec_plugin "$@"
 report_missing_python "$1"
 case "$1" in
-    hook|SessionStart|UserPromptSubmit|Stop) exit 0 ;;
+    hook|SessionStart|UserPromptSubmit|Stop|StopFailure) exit 0 ;;
 esac
 echo "The source CLI requires Python 3.8 or newer with SQLite." >&2
 exit 1

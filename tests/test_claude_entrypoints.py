@@ -49,7 +49,7 @@ class ClaudeEntrypointTest(unittest.TestCase):
         plugin = json.loads((plugin_root / ".claude-plugin/plugin.json").read_text())
         self.assertEqual(root["name"], plugin["name"])
         rules = json.loads((plugin_root / "hooks.json").read_text())["hooks"]
-        self.assertEqual(set(rules), {"SessionStart", "UserPromptSubmit", "Stop"})
+        self.assertEqual(set(rules), {"SessionStart", "UserPromptSubmit", "Stop", "StopFailure"})
         bad_home = self.home / "not-a-directory"
         bad_home.touch()
         env = {**os.environ, "LC_ALL": "C", "CLAUDE_PLUGIN_ROOT": str(plugin_root), "CLAUDE_CONFIG_DIR": str(bad_home),
@@ -190,8 +190,9 @@ class ClaudeEntrypointTest(unittest.TestCase):
         }
         manifest = json.loads((ROOT / "hooks.json").read_text())
         rules = manifest["hooks"]
-        self.assertEqual(set(rules), {"SessionStart", "UserPromptSubmit", "Stop"})
+        self.assertEqual(set(rules), {"SessionStart", "UserPromptSubmit", "Stop", "StopFailure"})
         self.assertFalse(rules["Stop"][0]["hooks"][0].get("async", False))
+        self.assertFalse(rules["StopFailure"][0]["hooks"][0].get("async", False))
         result = subprocess.run(
             ["/bin/bash", "-c", rules["UserPromptSubmit"][0]["hooks"][0]["command"]],
             env={**os.environ, "PATH": str(bin_dir), "CLAUDE_PLUGIN_ROOT": str(ROOT),
@@ -287,6 +288,8 @@ class ClaudeEntrypointTest(unittest.TestCase):
                 path, auth, body = received.get(timeout=5)
                 second = subprocess.run([str(cli_copy), "Stop"], env=env, capture_output=True, text=True, check=True)
                 self.assertEqual((second.stdout, second.stderr), ("", ""))
+                failure = subprocess.run([str(cli_copy), "StopFailure"], env=env, capture_output=True, text=True, check=True)
+                self.assertEqual((failure.stdout, failure.stderr), ("", ""))
             finally:
                 server.shutdown()
                 thread.join()

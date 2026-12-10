@@ -41,6 +41,15 @@ def outbox(home):
                 failures INTEGER NOT NULL,
                 retry_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS turn_revisions (
+                session_id TEXT NOT NULL,
+                prompt_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                event_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                updated_ns INTEGER NOT NULL,
+                PRIMARY KEY (session_id, prompt_id)
+            );
         """)
         with connection:
             yield connection
@@ -62,9 +71,41 @@ def sender_lock(home):
     finally:
         connection.close()
 
-def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classifier_ran=False):
+def _turn_event_id(session_id, prompt_id, revision):
+    suffix = "" if revision == 1 else f"/rev/{revision}"
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"vantage/claude_code/turn/{session_id}/{prompt_id}{suffix}"))
+
+def _turn_fingerprint(facts, tags, classifier_ran, capture_source):
+    canonical = json.dumps(
+        {
+            "capture_source": capture_source,
+            "classifier_ran": bool(classifier_ran),
+            "facts": facts,
+            "tags": tags,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return digest(canonical)
+
+def _payload_fingerprint(raw_payload):
+    try:
+        payload = json.loads(raw_payload)
+        state = json.loads(payload["state"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    git = state.get("git")
+    facts = git[-1].get("facts", {}) if isinstance(git, list) and git and isinstance(git[-1], dict) else {}
+    tags = state.get("tags") if isinstance(state.get("tags"), dict) else {}
+    return _turn_fingerprint(
+        facts,
+        tags,
+        bool(state.get("classifier_ran")),
+        payload.get("vantage.capture.source", "Stop"),
+    )
+
+def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classifier_ran=False, capture_source="Stop"):
     ended_ns = time.time_ns()
-    event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"vantage/claude_code/turn/{session_id}/{prompt_id}"))
     facts = {
         key: observation[key]
         for key in ("repository", "branch", "default_ref", "ticket")
@@ -78,31 +119,127 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classif
     execution = {"hooks_ran": True}
     if classifier_ran:
         execution["classifier_ran"] = True
-    state = {
-        "ended_ns": ended_ns,
-        "git": [{"facts": facts}] if facts else [],
-        "tags": {**git_tags, **classifier_tags, **dict.fromkeys(execution, "true")},
-        "tag_sources": dict.fromkeys(execution, "plugin"),
-        **execution,
-    }
-    payload = {
-        "agent": "claude_code",
-        "event.name": EVENT_NAME,
-        "event_id": event_id,
-        "session.id": session_id,
-        "prompt.id": prompt_id,
-        "revision": 1,
-        "state": json.dumps(state, separators=(",", ":"), sort_keys=True),
-        "vantage.capture.source": "Stop",
-        "vantage.plugin.version": plugin_version(),
-        "vantage.schema.version": "1",
-    }
-    if facts.get("branch") and facts.get("repository", "").startswith("github.com/"):
-        payload["pending_github_pr"] = True
+    merged_tags = {**git_tags, **classifier_tags, **dict.fromkeys(execution, "true")}
+    fingerprint = _turn_fingerprint(facts, merged_tags, classifier_ran, capture_source)
+    credential = queue_credential(token, ingest_endpoint())
+
+    def build_payload(event_id, revision):
+        state = {
+            "ended_ns": ended_ns,
+            "git": [{"facts": facts}] if facts else [],
+            "tags": merged_tags,
+            "tag_sources": dict.fromkeys(execution, "plugin"),
+            **execution,
+        }
+        payload = {
+            "agent": "claude_code",
+            "event.name": EVENT_NAME,
+            "event_id": event_id,
+            "session.id": session_id,
+            "prompt.id": prompt_id,
+            "revision": revision,
+            "state": json.dumps(state, separators=(",", ":"), sort_keys=True),
+            "vantage.capture.source": capture_source,
+            "vantage.plugin.version": plugin_version(),
+            "vantage.schema.version": "1",
+        }
+        if facts.get("branch") and facts.get("repository", "").startswith("github.com/"):
+            payload["pending_github_pr"] = True
+        return json.dumps(payload, separators=(",", ":"))
+
     with outbox(home) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        existing = connection.execute(
+            "SELECT revision, event_id, fingerprint FROM turn_revisions WHERE session_id = ? AND prompt_id = ?",
+            (session_id, prompt_id),
+        ).fetchone()
+        if existing is None:
+            event_id = _turn_event_id(session_id, prompt_id, 1)
+            legacy = connection.execute(
+                "SELECT status, payload FROM events WHERE event_id = ?", (event_id,)
+            ).fetchone()
+            if legacy is None:
+                connection.execute(
+                    "INSERT INTO events (event_id, credential, timestamp_ns, payload) VALUES (?, ?, ?, ?)",
+                    (event_id, credential, ended_ns, build_payload(event_id, 1)),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
+                )
+                return
+            legacy_status, legacy_payload = legacy
+            if legacy_status != "pending" or not legacy_payload:
+                return
+            if _payload_fingerprint(legacy_payload) == fingerprint:
+                connection.execute(
+                    """
+                    INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
+                )
+                return
+            with sender_lock(home) as idle:
+                if idle:
+                    updated = connection.execute(
+                        "UPDATE events SET credential = ?, timestamp_ns = ?, payload = ? WHERE event_id = ? AND status = 'pending'",
+                        (credential, ended_ns, build_payload(event_id, 1), event_id),
+                    ).rowcount
+                    if updated == 1:
+                        connection.execute(
+                            """
+                            INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            (session_id, prompt_id, 1, event_id, fingerprint, ended_ns),
+                        )
+                        return
+            next_event_id = _turn_event_id(session_id, prompt_id, 2)
+            connection.execute(
+                "INSERT OR IGNORE INTO events (event_id, credential, timestamp_ns, payload) VALUES (?, ?, ?, ?)",
+                (next_event_id, credential, ended_ns, build_payload(next_event_id, 2)),
+            )
+            connection.execute(
+                """
+                INSERT INTO turn_revisions (session_id, prompt_id, revision, event_id, fingerprint, updated_ns)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, prompt_id, 2, next_event_id, fingerprint, ended_ns),
+            )
+            return
+
+        revision, current_event_id, previous_fingerprint = existing
+        if previous_fingerprint == fingerprint:
+            return
+        with sender_lock(home) as idle:
+            if idle:
+                updated = connection.execute(
+                    "UPDATE events SET credential = ?, timestamp_ns = ?, payload = ? WHERE event_id = ? AND status = 'pending'",
+                    (credential, ended_ns, build_payload(current_event_id, revision), current_event_id),
+                ).rowcount
+                if updated == 1:
+                    connection.execute(
+                        "UPDATE turn_revisions SET fingerprint = ?, updated_ns = ? WHERE session_id = ? AND prompt_id = ?",
+                        (fingerprint, ended_ns, session_id, prompt_id),
+                    )
+                    return
+        next_revision = revision + 1
+        next_event_id = _turn_event_id(session_id, prompt_id, next_revision)
         connection.execute(
             "INSERT OR IGNORE INTO events (event_id, credential, timestamp_ns, payload) VALUES (?, ?, ?, ?)",
-            (event_id, queue_credential(token, ingest_endpoint()), ended_ns, json.dumps(payload, separators=(",", ":"))),
+            (next_event_id, credential, ended_ns, build_payload(next_event_id, next_revision)),
+        )
+        connection.execute(
+            """
+            UPDATE turn_revisions
+            SET revision = ?, event_id = ?, fingerprint = ?, updated_ns = ?
+            WHERE session_id = ? AND prompt_id = ?
+            """,
+            (next_revision, next_event_id, fingerprint, ended_ns, session_id, prompt_id),
         )
 
 def queue_status(home):
