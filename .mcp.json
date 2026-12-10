@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "vantage_local": {
+      "type": "stdio",
+      "command": "${CLAUDE_CODE_GIT_BASH_PATH:-bash}",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/cli", "mcp"]
+    }
+  }
+}

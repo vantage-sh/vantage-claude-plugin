@@ -9,6 +9,23 @@ when the branch contains exactly one distinct ID, such as `VAN-1234`.
 
 The plugin under `./plugins/vantage` uses only the Python standard library (`Python >= 3.8` with `sqlite3`, zero third-party packages). `pyproject.toml` and `uv.lock` at the repository root declare development tooling only and are not copied into plugin installs.
 
+## Windows
+
+Claude Code runs hooks with Git Bash on Windows. It starts the local MCP server with
+`${CLAUDE_CODE_GIT_BASH_PATH:-bash}`. A bare `bash` on Windows resolves to the WSL launcher
+in `System32`, not Git Bash, so set `CLAUDE_CODE_GIT_BASH_PATH` in the managed settings `env` block:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"
+  }
+}
+```
+
+Without it, hooks and Git attribution still work, but the MCP server does not start, so turns are not
+classified. Claude Code does not export this variable when it detects Git Bash on its own.
+
 ## Development
 
 ```sh
