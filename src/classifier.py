@@ -1,8 +1,6 @@
 """Fetch and cache the classifier document used to tag turns."""
-from contextlib import contextmanager
 import http.client
 import json
-import sqlite3
 import urllib.error
 import urllib.request
 
@@ -11,26 +9,12 @@ from .endpoints import CLASSIFIER_TOKEN_PREFIX, NoRedirect, classifier_endpoint,
 from .runtime import SetupError, digest, private_dir, read_json, write_json, write_private_text
 
 HTTP_TIMEOUT_SECONDS = 4
-SETTINGS_LOCK_TIMEOUT_SECONDS = 2
 MAX_DOCUMENT_BYTES = 256 * 1024
 
 class VantageHTTPError(SetupError):
     def __init__(self, code):
         self.code = code
         super().__init__(f"Vantage returned HTTP {code}.")
-
-@contextmanager
-def settings_lock(home):
-    path = private_dir(home) / "settings-lock.sqlite3"
-    if path.is_symlink():
-        raise SetupError("The Vantage settings lock must be a regular file.")
-    connection = sqlite3.connect(str(path), timeout=SETTINGS_LOCK_TIMEOUT_SECONDS)
-    try:
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
-            yield
-    finally:
-        connection.close()
 
 def get_json(url, token):
     request = urllib.request.Request(
@@ -89,7 +73,8 @@ def refresh_classifier(home):
     try:
         destination = classifier_endpoint()
         identity = classifier_identity(token, destination)
-        cache = private_dir(home) / f"classifier-{identity}.json"
+        private_dir(home)
+        cache = classifier_cache_path(home, identity)
         markdown = get_json(destination, token).get("classifier_markdown")
         if not isinstance(markdown, str) or not markdown.strip():
             raise SetupError("Vantage returned an empty classifier document.")
