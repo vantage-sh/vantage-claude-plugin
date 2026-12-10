@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -20,6 +21,15 @@ from src.runtime import SetupError
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIFIER_TOKEN = "vntg_cr_example.test.signature"
+
+def expand_manifest_value(value):
+    """Expand ${VAR} and ${VAR:-default} the way Claude Code does for .mcp.json."""
+    environment = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(ROOT)}
+    return re.sub(
+        r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}",
+        lambda match: environment.get(match.group(1)) or match.group(2) or "",
+        value,
+    )
 
 class ClaudeEntrypointTest(unittest.TestCase):
     def setUp(self):
@@ -74,8 +84,7 @@ class ClaudeEntrypointTest(unittest.TestCase):
     def call_mcp(self, *requests):
         manifest = json.loads((ROOT / ".mcp.json").read_text())
         server = manifest["mcpServers"]["vantage_local"]
-        command = server["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
-        args = [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT)) for arg in server["args"]]
+        command, *args = (expand_manifest_value(value) for value in [server["command"], *server["args"]])
         response = subprocess.run(
             [command, *args], cwd=self.home,
             env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.home)},
