@@ -1,10 +1,10 @@
-from contextlib import contextmanager
 import json
 import os
 import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 

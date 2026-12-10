@@ -4,7 +4,13 @@ import os
 import sys
 from pathlib import Path
 
-from .attribution import REFERENCE, delete_previous_turn, load_active_turn, load_turn, record_turn
+from .attribution import (
+    REFERENCE,
+    delete_previous_turn,
+    load_active_turn,
+    load_turn,
+    record_turn,
+)
 from .classifier import (
     classifier_revision,
     classifier_snapshot_path,
@@ -47,7 +53,8 @@ def enqueue_completed_turn(home, session_id, prompt_id, cwd, *, capture_source="
     token = ingest_token()
     if not token:
         return
-    if prompt_id is None:
+    explicit_prompt = prompt_id is not None
+    if not explicit_prompt:
         row = load_active_turn(home, session_id)
         if row is None:
             turn = None
@@ -64,6 +71,7 @@ def enqueue_completed_turn(home, session_id, prompt_id, cwd, *, capture_source="
         queue_turn(
             home, token, session_id, prompt_id, facts, json.loads(tags or "{}"),
             classifier_ran=bool(classifier_ran), capture_source=capture_source,
+            allow_revision=explicit_prompt,
         )
         delete_previous_turn(home, session_id, prompt_id)
     start_sender(home)

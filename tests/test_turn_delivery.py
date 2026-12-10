@@ -383,3 +383,35 @@ class TurnDeliveryTest(unittest.TestCase):
         self.assertEqual(json.loads(second["state"])["tags"], {
             "purpose": "research", "hooks_ran": "true", "classifier_ran": "true",
         })
+
+    @patch("src.hooks.start_sender")
+    @patch("src.hooks.classifier_state", return_value={"credential": "managed", "markdown": "# Classifier"})
+    def test_stop_failure_without_prompt_id_does_not_reemit_completed_turn(self, _classifier, _wake):
+        hook(self.home, {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "session",
+            "prompt_id": "completed-turn",
+            "cwd": str(self.repo),
+        })
+        set_turn_attribution(self.home, "session", "completed-turn", {"purpose": "development"})
+        hook(self.home, {
+            "hook_event_name": "Stop",
+            "session_id": "session",
+            "prompt_id": "completed-turn",
+            "cwd": str(self.repo),
+        })
+        self.assertEqual(sender.flush(self.home), 1)
+        first, _ = self.receive()
+        self.assertEqual(first["vantage.capture.source"], "Stop")
+
+        # Even if Git state changes later, a StopFailure without prompt_id must not revise the previous completed turn.
+        self.commit()
+        hook(self.home, {
+            "hook_event_name": "StopFailure",
+            "session_id": "session",
+            "cwd": str(self.repo),
+            "error": "api_error",
+        })
+        self.assertEqual(outbox.queue_status(self.home), {"pending": 0, "rejected": 0})
+        self.assertEqual(sender.flush(self.home), 0)
+        self.assertTrue(self.receiver.requests.empty())

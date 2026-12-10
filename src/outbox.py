@@ -104,7 +104,10 @@ def _payload_fingerprint(raw_payload):
         bool(state.get("classifier_ran")),
     )
 
-def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classifier_ran=False, capture_source="Stop"):
+def queue_turn(
+    home, token, session_id, prompt_id, observation, tags, *,
+    classifier_ran=False, capture_source="Stop", allow_revision=True,
+):
     ended_ns = time.time_ns()
     facts = {
         key: observation[key]
@@ -187,7 +190,7 @@ def queue_turn(home, token, session_id, prompt_id, observation, tags, *, classif
             existing = (1, event_id, legacy_fingerprint)
 
         revision, current_event_id, previous_fingerprint = existing
-        if previous_fingerprint == fingerprint:
+        if not allow_revision or previous_fingerprint == fingerprint:
             return
         with sender_lock(home) as idle:
             if idle:
