@@ -183,17 +183,20 @@ def begin_turn(home, session_id, prompt_id, cwd):
         )
         connection.execute(
             """
-            INSERT INTO turns (session_id, turn_id, scope, classifier, observation, tags)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO turns (session_id, turn_id, scope, classifier, observation, tags, classifier_ran)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 turn_id = excluded.turn_id,
                 scope = excluded.scope,
                 classifier = excluded.classifier,
                 observation = excluded.observation,
                 tags = excluded.tags,
-                classifier_ran = CASE WHEN turns.turn_id = excluded.turn_id THEN turns.classifier_ran ELSE 0 END
+                classifier_ran = CASE
+                    WHEN turns.turn_id = excluded.turn_id THEN turns.classifier_ran
+                    ELSE excluded.classifier_ran
+                END
             """,
-            (session_id, prompt_id, scope, classifier, json.dumps(observation), inherited),
+            (session_id, prompt_id, scope, classifier, json.dumps(observation), inherited, inherited is not None),
         )
     return state, inherited
 
