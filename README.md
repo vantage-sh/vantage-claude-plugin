@@ -11,10 +11,13 @@ The Claude Code plugin and marketplace for [Vantage Tokenomics](https://docs.van
 Claude Code already sends token usage and cost to Vantage over OpenTelemetry. This plugin adds the context that ties that spend to work:
 
 - Downloads your organization's [Classifier](https://docs.vantage.sh/vantage_tokenomics#classifier) from Vantage at the start of each session.
-- Has Claude tag each turn using the Classifier, for example, with a purpose or ticket ID.
+- Has Claude tag each turn using the Classifier, for example, with a purpose or feature.
 - Records the Git repository, branch, and commit for each turn.
-- Looks up the GitHub pull request for the branch with the developer's existing `gh` login.
+- If the [GitHub CLI](https://cli.github.com/) is installed and signed in, looks up the GitHub pull request for the branch with the developer's existing `gh` login.
 - Sends these attribution records to Vantage in the background, retrying later if a send fails.
+
+If the classifier does not set a ticket ID, the plugin uses the ticket ID from the Git branch name
+when the branch contains exactly one distinct ID, such as `VAN-1234`.
 
 > *The plugin never sends prompts, responses, code, or tool output. GitHub credentials stay with `gh`.*
 
@@ -24,19 +27,44 @@ Don't install this plugin by hand. A Vantage admin sets up Tokenomics in the Van
 
 Follow [Set Up Tokenomics for Claude Code](https://docs.vantage.sh/tokenomics_claude_code).
 
-## Requirements
+## Runtime dependencies
 
-- Claude Code, with the plugin distributed through managed settings.
-- Python 3.9 or later with SQLite, available as `python3`.
-- The [GitHub CLI](https://cli.github.com/), signed in, for pull request attribution.
+The plugin under `./src` uses only the Python standard library (`Python >= 3.8` with `sqlite3`, zero third-party packages). `pyproject.toml` and `uv.lock` at the repository root declare development tooling only and are not copied into plugin installs.
+
+## Windows
+
+Claude Code runs hooks with Git Bash on Windows. It starts the local MCP server with
+`${CLAUDE_CODE_GIT_BASH_PATH:-bash}`. A bare `bash` on Windows resolves to the WSL launcher
+in `System32`, not Git Bash, so set `CLAUDE_CODE_GIT_BASH_PATH` in the managed settings `env` block:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"
+  }
+}
+```
+
+Without it, hooks and Git attribution still work, but the MCP server does not start, so turns are not
+classified. Claude Code does not export this variable when it detects Git Bash on its own.
 
 ## Repository Contents
 
 | Path | Contents |
 | --- | --- |
-| [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) | The `vantage-claude-plugin` marketplace. |
-| [`plugins/vantage`](plugins/vantage) | The `vantage` plugin: hooks, local MCP server, and scripts. See its [README](plugins/vantage/README.md) for how it works. |
-| [`tests`](tests) | Unit tests. Run them with `bin/test`. |
+| [`.claude-plugin`](.claude-plugin) | The `vantage-claude-plugin` marketplace and the `vantage` plugin manifest. |
+| [`hooks.json`](hooks.json) | The Claude Code hooks the plugin registers. |
+| [`.mcp.json`](.mcp.json) | The local MCP server Claude uses to record tags. |
+| [`cli`](cli) | The launcher that the hooks and MCP server run. |
+| [`src`](src) | The plugin's Python code. |
+| [`tests`](tests) | Tests. |
+
+## Development
+
+```sh
+bin/test
+uv run --locked ruff check .
+```
 
 ## Links
 
@@ -47,4 +75,4 @@ Follow [Set Up Tokenomics for Claude Code](https://docs.vantage.sh/tokenomics_cl
 
 ## License
 
-[MIT](plugins/vantage/LICENSE)
+[MIT](LICENSE)

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Run unit and integration tests (Python ${{ matrix.python-version }})
+        run: uv run --locked --python "${{ matrix.python-version }}" pytest
+
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Check Python with Ruff
+        run: uv run --locked ruff check .
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell scripts with ShellCheck
+        run: shellcheck cli
+
+  repository-install:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Run unit and integration tests
+        run: uv run --locked --python 3.12.13 pytest
+      - name: Install Claude Code
+        shell: bash
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.322
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Validate repository marketplace and plugin manifests
+        run: claude plugin validate .
+      - name: Run repository install smoke test
+        run: uv run --locked --python 3.12.13 python tests/repository_turn.py
+
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Claude Code
+        shell: pwsh
+        run: |
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) 2.1.322
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Validate repository marketplace and plugin manifests
+        run: claude plugin validate .
+      # Git Bash is off PATH (System32's WSL bash.exe stays on it) and CLAUDE_CODE_GIT_BASH_PATH
+      # comes from the settings env block, matching a managed Windows deployment.
+      - name: Run repository install smoke test
+        run: uv run --locked --python 3.12.13 python tests/repository_turn.py --git-bash-env settings
