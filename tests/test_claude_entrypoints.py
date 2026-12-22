@@ -238,16 +238,19 @@ class ClaudeEntrypointTest(unittest.TestCase):
         self.assertIn("attribution_queue", json.loads(result.stdout))
 
     def launcher_with_fake_pythons(self, *, path_python_has_tls13, preferred_python_has_tls13):
-        """Copy the launcher so python3 on PATH and the Homebrew path are logging wrappers."""
+        """Simulate TLS support for `-I -B -c CHECK` probes and log the interpreter that runs the plugin."""
         log = self.home / "interpreter.log"
 
         def wrapper(name, has_tls13):
             script = self.home / name
             script.write_text(
                 "#!/bin/sh\n"
-                + f'case "$*" in *HAS_TLSv1_3*) exit {0 if has_tls13 else 1} ;; esac\n'
-                + f'case "$*" in *runpy*) echo {name} >> "{log}" ;; esac\n'
-                + f'exec "{sys.executable}" "$@"\n'
+                'if [ "$#" -eq 4 ]; then\n'
+                f'    set -- "$1" "$2" "$3" "import ssl as _ssl; _ssl.HAS_TLSv1_3 = {has_tls13}; $4"\n'
+                'else\n'
+                f'    echo {name} >> "{log}"\n'
+                'fi\n'
+                f'exec "{sys.executable}" "$@"\n'
             )
             script.chmod(0o755)
             return script
@@ -267,7 +270,7 @@ class ClaudeEntrypointTest(unittest.TestCase):
         cli_copy = plugin_dir / "cli"
         cli_copy.write_text(cli_text, encoding="utf-8")
         cli_copy.chmod(0o755)
-        env = {"HOME": str(self.home), "PATH": f"{bin_dir}:/usr/bin:/bin", "CLAUDE_CONFIG_DIR": str(self.home)}
+        env = {"HOME": str(self.home), "PATH": str(bin_dir), "CLAUDE_CONFIG_DIR": str(self.home)}
         result = subprocess.run([str(cli_copy), "status"], env=env, capture_output=True, text=True, check=True)
         self.assertIn("attribution_queue", json.loads(result.stdout))
         return log.read_text().split()
