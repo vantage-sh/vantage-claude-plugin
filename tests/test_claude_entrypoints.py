@@ -237,6 +237,59 @@ class ClaudeEntrypointTest(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertIn("attribution_queue", json.loads(result.stdout))
 
+    def launcher_with_fake_pythons(self, *, path_python_has_tls13, preferred_python_has_tls13):
+        """Simulate TLS support for `-I -B -c CHECK` probes and log the interpreter that runs the plugin."""
+        log = self.home / "interpreter.log"
+
+        def wrapper(name, has_tls13):
+            script = self.home / name
+            script.write_text(
+                "#!/bin/sh\n"
+                'if [ "$#" -eq 4 ]; then\n'
+                f'    set -- "$1" "$2" "$3" "import ssl as _ssl; _ssl.HAS_TLSv1_3 = {has_tls13}; $4"\n'
+                'else\n'
+                f'    echo {name} >> "{log}"\n'
+                'fi\n'
+                f'exec "{sys.executable}" "$@"\n'
+            )
+            script.chmod(0o755)
+            return script
+
+        bin_dir = self.home / "fake-bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").symlink_to(wrapper("path-python", path_python_has_tls13))
+        preferred = wrapper("preferred-python", preferred_python_has_tls13)
+        cli_text = (ROOT / "cli").read_text(encoding="utf-8")
+        cli_text = cli_text.replace("/opt/homebrew/bin/python3", str(preferred))
+        for path in ("/usr/local/bin/python3",
+                     "/Library/Frameworks/Python.framework/Versions/Current/bin/python3"):
+            cli_text = cli_text.replace(path, str(self.home / "missing-python"))
+        plugin_dir = self.home / "plugin"
+        plugin_dir.mkdir()
+        (plugin_dir / "src").symlink_to(ROOT / "src")
+        cli_copy = plugin_dir / "cli"
+        cli_copy.write_text(cli_text, encoding="utf-8")
+        cli_copy.chmod(0o755)
+        env = {"HOME": str(self.home), "PATH": str(bin_dir), "CLAUDE_CONFIG_DIR": str(self.home)}
+        result = subprocess.run([str(cli_copy), "status"], env=env, capture_output=True, text=True, check=True)
+        self.assertIn("attribution_queue", json.loads(result.stdout))
+        return log.read_text().split()
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
+    def test_cli_skips_python_on_path_that_cannot_negotiate_tls13(self):
+        chosen = self.launcher_with_fake_pythons(path_python_has_tls13=False, preferred_python_has_tls13=True)
+        self.assertEqual(chosen, ["preferred-python"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
+    def test_cli_prefers_python_on_path_when_it_supports_tls13(self):
+        chosen = self.launcher_with_fake_pythons(path_python_has_tls13=True, preferred_python_has_tls13=True)
+        self.assertEqual(chosen, ["path-python"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
+    def test_cli_falls_back_to_python_without_tls13_when_no_other_is_usable(self):
+        chosen = self.launcher_with_fake_pythons(path_python_has_tls13=False, preferred_python_has_tls13=False)
+        self.assertEqual(chosen, ["path-python"])
+
     @unittest.skipIf(os.name == "nt", "POSIX executable launcher")
     def test_cli_reports_throttled_diagnostic_when_no_python_is_available(self):
         import shutil
