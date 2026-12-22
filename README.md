@@ -33,6 +33,9 @@ Follow [Set Up Tokenomics for Claude Code](https://docs.vantage.sh/tokenomics_cl
 
 The plugin uses only the Python standard library (`Python >= 3.8` with `sqlite3`, zero third-party packages). `pyproject.toml` and `uv.lock` at the repository root declare development tooling only and are not copied into plugin installs.
 
+The launcher prefers a Python installation that supports TLS 1.3, which Vantage requires to download your organization's classifier.
+Some Python versions bundled with macOS support only TLS 1.2. In that case, the plugin can still record turns and send attribution without classifier tags.
+
 ## Windows
 
 Claude Code runs hooks with Git Bash on Windows. It starts the local MCP server with

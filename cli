@@ -10,11 +10,8 @@ case "$0" in
 esac
 REPO_ROOT="${launcher_path%/*}"
 
-# Vantage endpoints require TLS 1.3. Some interpreters (for example macOS's
-# /usr/bin/python3, linked against LibreSSL 2.8.3) meet the version and SQLite
-# requirements but cannot negotiate TLS 1.3, so every HTTPS request fails.
-# Prefer an interpreter that can reach Vantage, and fall back to any usable one
-# so local turn recording still works.
+# Classifier downloads require TLS 1.3. Some macOS Python builds only
+# support TLS 1.2, which still works for sending attribution.
 REQUIRE_SQLITE='import sqlite3, sys; sys.exit(sys.version_info < (3, 8) or sqlite3.sqlite_version_info < (3, 24))'
 REQUIRE_TLS13='import sqlite3, ssl, sys; sys.exit(sys.version_info < (3, 8) or sqlite3.sqlite_version_info < (3, 24) or not ssl.HAS_TLSv1_3)'
 
